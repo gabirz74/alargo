@@ -295,3 +295,201 @@ class Transicion(unittest.TestCase):
         for n in ("suave", "intenso", "epico"):
             self.assertTrue(any(v["on"] for v in fx.PRESETS[n]["transicion"].values()), n)
         self.assertFalse(any(v["on"] for v in fx.PRESETS["ninguno"]["transicion"].values()))
+
+    def test_tonalidad_y_etiquetas_export(self):
+        from alargo_engine import dsp
+        import mutagen
+
+        # Acorde sostenido de La menor (A4 + C5 + E5) -> Am / 8A
+        t = np.linspace(0, 6.0, 6 * SR, endpoint=False)
+        acorde = (0.3 * np.sin(2 * np.pi * 440.0 * t) + 0.25 * np.sin(2 * np.pi * 523.25 * t) + 0.25 * np.sin(2 * np.pi * 659.25 * t)).astype(np.float32)
+        key, cam = dsp.detectar_tonalidad(np.stack([acorde, acorde], 1))
+        self.assertEqual((key, cam), ("Am", "8A"))
+
+        with tempfile.TemporaryDirectory() as d:
+            mp3 = os.path.join(d, "out.mp3")
+            flac = os.path.join(d, "out.flac")
+            seg = np.stack([acorde[: SR * 2], acorde[: SR * 2]], 1)
+            render.exportar(seg, mp3, "mp3", {"title": "Test", "TBPM": "120", "TKEY": "8A", "genre": "House", "album": "Singles"})
+            render.exportar(seg, flac, "flac", {"title": "Test", "BPM": "120", "INITIALKEY": "8A", "genre": "House"})
+            m1 = mutagen.File(mp3)
+            m2 = mutagen.File(flac)
+            self.assertIn("TKEY", m1.tags)
+            self.assertEqual(str(m1.tags["TKEY"]), "8A")
+            self.assertEqual(m2.tags.get("initialkey"), ["8A"])
+
+    def test_outro_con_y_sin_acapela(self):
+        from alargo_engine import fx
+
+        S, an = sintetico(140.0)
+        # Caso A: Acapela + cola reverb/eco + Outro con bucle
+        out_a, info_a = render.render(
+            S, an,
+            edicion(
+                fx=fx.PRESETS["epico"],
+                outro=dict(enabled=True, bars=8, source="drums_bass", loop_bars=2, fade_out_ms=600.0),
+            ),
+        )
+        segs_a = [s["tipo"] for s in info_a["segmentos"]]
+        self.assertEqual(segs_a, ["intro", "cancion", "acapela", "outro"])
+        self.assertEqual(info_a["outro"]["compases"], 8)
+        self.assertAlmostEqual(info_a["outro"]["duracion_s"], 8 * T4, places=2)
+        self.assertEqual(len(info_a["uniones"]), 3)
+        self.assertTrue(np.isfinite(out_a).all())
+        self.assertAlmostEqual(len(out_a) / SR, info_a["duracion_s"], places=2)
+
+        # Caso B: Sin acapela + solo Outro instrumental (batería)
+        out_b, info_b = render.render(
+            S, an,
+            edicion(
+                fx=fx.PRESETS["ninguno"],
+                acapela=dict(enabled=False),
+                outro=dict(enabled=True, bars=4, source="drums", level_match=False, fade_out_ms=400.0),
+            ),
+        )
+        segs_b = [s["tipo"] for s in info_b["segmentos"]]
+        self.assertEqual(segs_b, ["intro", "cancion", "outro"])
+        self.assertAlmostEqual(info_b["outro"]["duracion_s"], 4 * T4, places=2)
+        seg_c = [s for s in info_b["segmentos"] if s["tipo"] == "cancion"][-1]
+        seg_o = [s for s in info_b["segmentos"] if s["tipo"] == "outro"][0]
+        self.assertAlmostEqual(seg_o["ini"], seg_c["fin"], places=3)
+        self.assertTrue(np.isfinite(out_b).all())
+
+    def test_quick_hitter_sugerencia_y_render(self):
+        from alargo_engine import fx
+
+        S, an = sintetico(140.0)
+        n_bar = an["n_bar"]
+        n = n_bar - 7
+        Sm = np.eye(n)
+        c_bar = 40
+        d_bar = 4
+        Sm[c_bar, 16] = 0.85
+        Sm[16, c_bar] = 0.85
+        activo = np.ones(n_bar, dtype=bool)
+        qh = dsp.sugerir_quick_hitter(Sm, an["grid"], 0, n_bar, d_bar, c_bar, activo, fase_fin=0)
+        self.assertIsNotNone(qh)
+        self.assertAlmostEqual(qh["ini_s"], 24 * T4, places=3)
+        self.assertAlmostEqual(qh["fin_s"], 40 * T4, places=3)
+        self.assertEqual(qh["compases_cuerpo"], 20)
+
+        # Render con Quick Hitter + Outro
+        ed_full = edicion(intro=dict(start_s=d_bar * T4, bars=8), song=dict(start_s=d_bar * T4 - 0.5), acapela=dict(enabled=True, start_s=c_bar * T4, bars=8), outro=dict(enabled=True, bars=4), fx=fx.PRESETS["ninguno"])
+        ed_qh = edicion(intro=dict(start_s=d_bar * T4, bars=8), song=dict(start_s=d_bar * T4 - 0.5), acapela=dict(enabled=True, start_s=c_bar * T4, bars=8), outro=dict(enabled=True, bars=4), cortes=[{"ini_s": qh["ini_s"], "fin_s": qh["fin_s"]}], fx=fx.PRESETS["ninguno"])
+        _, info_full = render.render(S, an, ed_full)
+        out_qh, info_qh = render.render(S, an, ed_qh)
+        self.assertAlmostEqual(info_full["duracion_s"] - info_qh["duracion_s"], qh["ahorro_s"], delta=0.1)
+        self.assertEqual([s["tipo"] for s in info_qh["segmentos"]], ["intro", "cancion", "acapela", "outro"])
+        self.assertTrue(np.isfinite(out_qh).all())
+
+    def test_samples_cc0_y_ping_pong(self):
+        from alargo_engine import fx
+
+        for nombre in ("crash.wav", "cymb_swell.wav", "snare_acustica.wav", "snare_club.wav", "bdrum.wav", "kick_club.wav"):
+            smp = fx._sample(nombre)
+            self.assertIsNotNone(smp, nombre)
+            self.assertEqual(smp.shape[1], 2)
+            self.assertGreater(float(np.abs(smp).max()), 0.1)
+
+        # Impacto, platillo invertido, redoble y riser usando samples reales
+        for y in (
+            fx.impacto(0.5),
+            fx.platillo_invertido(SR * 2, 0.4),
+            fx.redoble(SR * 2, T, 4, 0.5),
+            fx.ruido_riser(SR * 2, 0.05),
+            fx.bombo_extra(SR * 2, T, 0.4),
+        ):
+            self.assertTrue(np.isfinite(y).all())
+            self.assertGreater(float(np.abs(y).max()), 0.01)
+
+        # Eco ping-pong: 1.er tap domina L, 2.º tap domina R
+        imp = np.zeros((int(0.1 * SR), 2), dtype=np.float32)
+        imp[int(0.02 * SR)] = [1.0, 1.0]
+        wet = fx.eco(imp, 0.5, realim=0.6, cola_s=2.0, ping_pong=True)
+        tap1 = wet[int(0.45 * SR): int(0.65 * SR)]
+        tap2 = wet[int(0.95 * SR): int(1.15 * SR)]
+        self.assertGreater(float(np.sqrt((tap1[:, 0] ** 2).mean())), float(np.sqrt((tap1[:, 1] ** 2).mean())) * 2.0)
+        self.assertGreater(float(np.sqrt((tap2[:, 1] ** 2).mean())), float(np.sqrt((tap2[:, 0] ** 2).mean())) * 2.0)
+
+    def test_intro_progresiva_dos_mitades(self):
+        from alargo_engine import fx
+
+        S, an = sintetico()
+        # añadir señal clara en melodía ("other") para distinguir 1.ª vs 2.ª mitad
+        t = np.arange(len(S["drums"])) / SR
+        mel = (0.25 * np.sin(2 * np.pi * 660 * t)).astype(np.float32)
+        S["other"] = np.stack([mel, mel], 1)
+        S["inst"] = S["drums"] + S["bass"] + S["other"]
+        S["original"] = S["inst"] + S["voz"]
+
+        ed_base = edicion(intro=dict(source="inst", bars=8, level_match=False, auto_extra=False), song=dict(start_s=8 * T4), fx=fx.PRESETS["ninguno"])
+        ed_drums = edicion(intro=dict(source="drums", bars=8, level_match=False, auto_extra=False), song=dict(start_s=8 * T4), fx=fx.PRESETS["ninguno"])
+        ed_prog = edicion(intro=dict(source="inst", bars=8, level_match=False, auto_extra=False, progresiva=dict(on=True, primera="drums")), song=dict(start_s=8 * T4), fx=fx.PRESETS["ninguno"])
+
+        out_full, _ = render.render(S, an, ed_base)
+        out_dr, _ = render.render(S, an, ed_drums)
+        out_pr, _ = render.render(S, an, ed_prog)
+
+        self.assertEqual(len(out_full), len(out_pr))
+        m_1 = slice(int(0.5 * T4 * SR), int(3.5 * T4 * SR))   # 1.ª mitad = solo batería
+        m_2 = slice(int(4.5 * T4 * SR), int(7.5 * T4 * SR))   # 2.ª mitad = instrumental completo
+        self.assertTrue(np.allclose(out_pr[m_1], out_dr[m_1], atol=1e-4))
+        self.assertTrue(np.allclose(out_pr[m_2], out_full[m_2], atol=1e-4))
+
+        for modo in ("drums_bass", "filtro"):
+            out_m, _ = render.render(S, an, edicion(intro=dict(source="inst", bars=8, progresiva=dict(on=True, primera=modo)), song=dict(start_s=8 * T4), fx=fx.PRESETS["ninguno"]))
+            self.assertEqual(len(out_m), len(out_pr))
+            self.assertTrue(np.isfinite(out_m).all())
+
+    def test_niveles_vu_y_export_pack(self):
+        import base64
+        import mutagen
+        from alargo_engine import fx, project, server
+
+        S, an = sintetico(140.0)
+        an["camelot"] = "8A"
+        an["key"] = "Am"
+        ed = edicion(intro=dict(bars=8), acapela=dict(enabled=True, start_s=40 * T4), outro=dict(enabled=True, bars=4), fx=fx.PRESETS["ninguno"])
+        out, info = render.render(S, an, ed)
+        out = render.masterizar(out, float(np.abs(S["original"]).max()), True)
+
+        niv = info["niveles"]
+        self.assertIsNotNone(niv["lufs_cancion"])
+        self.assertIsNotNone(niv["lufs_intro"])
+        self.assertIsNotNone(niv["dif_intro_db"])
+        pico_master_db = round(float(20 * np.log10(max(float(np.abs(out).max()), 1e-6))), 1)
+        self.assertLessEqual(pico_master_db, 0.0)
+
+        vu = render.vu_estereo(out, 25)
+        self.assertGreater(vu["n"], 100)
+        raw = np.frombuffer(base64.b64decode(vu["datos"]), dtype=np.int8)
+        self.assertEqual(len(raw), vu["n"] * 2)
+        self.assertTrue((raw <= 0).all() and (raw >= -96).all())
+
+        with tempfile.TemporaryDirectory() as d:
+            proj = os.path.join(d, "proj")
+            dest = os.path.join(d, "pack")
+            os.makedirs(proj)
+            for k, v in S.items():
+                project.guardar_pista(proj, k, v)
+            project.escribir_json(project.ruta(proj, "analisis.json"), an)
+            project.escribir_json(project.ruta(proj, "edicion.json"), ed)
+            res = server.cmd_export_pack(
+                dict(
+                    proyecto=proj,
+                    edicion=ed,
+                    carpeta=dest,
+                    base_nombre="Mi Tema",
+                    variantes=["extended", "quick_hitter", "instrumental", "acapela"],
+                    formato="mp3",
+                    kbps=192,
+                    etiquetas={"title": "Mi Tema", "artist": "DJ Test"},
+                    portada="ninguna",
+                ),
+                type("P", (), {"etapa": lambda *_: None, "set": lambda *_: None})(),
+            )
+            self.assertEqual(len(res["archivos"]), 4)
+            nombres = sorted(os.path.basename(f) for f in res["archivos"])
+            self.assertEqual(nombres, ["Mi Tema (Acapela).mp3", "Mi Tema (Extended).mp3", "Mi Tema (Instrumental).mp3", "Mi Tema (Quick Hitter).mp3"])
+            m = mutagen.File(os.path.join(dest, "Mi Tema (Instrumental).mp3"))
+            self.assertEqual(str(m.tags["TKEY"]), "8A")

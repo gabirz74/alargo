@@ -9,6 +9,14 @@ export type PistaSpotify = {
   portadaUrl?: string
 }
 
+export type CandidatoYoutube = {
+  url: string
+  titulo: string
+  canal: string
+  duracionS: number
+  puntos: number
+}
+
 /** Lanza si la entrada no es una URL/URI de Spotify de tipo track. Devuelve el ID. */
 export function parsearEnlaceSpotify(entrada: string): string {
   const s = entrada.trim()
@@ -76,14 +84,12 @@ export async function metadatosSpotify(id: string, signal?: AbortSignal): Promis
   let portadaUrl: string | undefined
   const sources = (entity as any)?.coverArt?.sources
   if (Array.isArray(sources) && sources.length > 0) {
-    // coger la de mayor resolución (último elemento o el de mayor width)
     const mejor = sources.reduce((a: any, b: any) => ((b?.width ?? 0) >= (a?.width ?? 0) ? b : a))
     if (mejor?.url) portadaUrl = String(mejor.url)
   }
   if (!portadaUrl) {
     const img = (entity as any)?.visualIdentity?.image
-    if (Array.isArray(img)) {
-      // visualIdentity.image es un array de imágenes: cogemos la de mayor resolución
+    if (Array.isArray(img) && img.length > 0) {
       const mejor = img.reduce((a: any, b: any) =>
         Number(b?.maxWidth ?? b?.width ?? 0) >= Number(a?.maxWidth ?? a?.width ?? 0) ? b : a
       )
@@ -96,17 +102,25 @@ export async function metadatosSpotify(id: string, signal?: AbortSignal): Promis
   return { id, titulo: String(entity.name), artistas, duracionMs: duracion, portadaUrl }
 }
 
-const PALABRAS_MALAS = ['live', 'cover', 'karaoke', 'remix', 'sped up', 'slowed', 'reverb', '8d audio', 'instrumental', 'nightcore', 'tutorial', 'reaction', ' mix']
+const PALABRAS_MALAS = [
+  'live', 'en vivo', 'concierto', 'cover', 'karaoke', 'remix', 'sped up', 'slowed', 'reverb',
+  '8d audio', 'instrumental', 'nightcore', 'tutorial', 'reaction', ' mix', 'mashup',
+  'official video', 'official music video', 'music video', 'video oficial', 'videoclip',
+  'lyric video', 'lyrics', 'letra', 'teaser', 'trailer', 'behind the scenes'
+]
 
 function sinDiacriticos(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '')
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 }
 
 function puntuarCandidato(c: Record<string, unknown>, pista: PistaSpotify): number {
   let pts = 0
   const titulo = sinDiacriticos(String(c.title ?? c.fulltitle ?? '').toLowerCase())
+  const canal = sinDiacriticos(String(c.channel ?? c.uploader ?? '').toLowerCase())
+  const desc = sinDiacriticos(String(c.description ?? '').toLowerCase())
   const dur = Number(c.duration ?? 0)
   const durS = pista.duracionMs / 1000
+  const tituloOrig = sinDiacriticos(pista.titulo.toLowerCase())
 
   if (durS > 10) {
     const diff = Math.abs(dur - durS)
@@ -116,39 +130,58 @@ function puntuarCandidato(c: Record<string, unknown>, pista: PistaSpotify): numb
     else pts -= 20
   }
 
+  // Priorizar canales "- Topic" y "Official Audio" frente a videoclips (que suelen tener intros largas/diálogo)
+  if (canal.endsWith(' - topic') || desc.includes('provided to youtube')) pts += 25
+  if (titulo.includes('official audio') || titulo.includes('audio oficial')) pts += 15
+
   for (const mala of PALABRAS_MALAS) {
-    if (titulo.includes(mala)) { pts -= 30; break }
+    if (tituloOrig.includes(mala)) continue // si la canción original de Spotify ya lleva esa palabra (p.ej. Remix), no penalizar
+    if (titulo.includes(mala)) {
+      pts -= mala.includes('video') || mala === 'lyrics' || mala === 'letra' ? 18 : 30
+      break
+    }
   }
 
-  const tituloLimpio = sinDiacriticos(pista.titulo.toLowerCase()).replace(/[^a-z0-9 ]/g, '').trim()
+  const tituloLimpio = tituloOrig.replace(/[^a-z0-9 ]/g, '').trim()
   if (tituloLimpio.length >= 4 && titulo.includes(tituloLimpio.slice(0, Math.min(tituloLimpio.length, 12)))) pts += 15
   for (const a of pista.artistas) {
     const aL = sinDiacriticos(a.toLowerCase()).replace(/[^a-z0-9 ]/g, '').trim()
-    if (aL.length >= 2 && titulo.includes(aL)) { pts += 10; break }
+    if (aL.length >= 2 && (titulo.includes(aL) || canal.includes(aL))) { pts += 10; break }
   }
 
   return pts
 }
 
-/** Elige la mejor URL de YouTube entre los resultados de búsqueda. */
-export function elegirMejorResultado(resultados: Record<string, unknown>[], pista: PistaSpotify): string | null {
-  let mejorPts = -Infinity
-  let mejorUrl: string | null = null
-
+/** Devuelve los candidatos de YouTube ordenados por calidad de coincidencia. */
+export function ordenarCandidatos(resultados: Record<string, unknown>[], pista: PistaSpotify): CandidatoYoutube[] {
+  const vistos = new Set<string>()
+  const lista: CandidatoYoutube[] = []
   for (const r of resultados) {
     const url = String(r.url ?? (r.id ? `https://www.youtube.com/watch?v=${String(r.id)}` : ''))
-    if (!url.includes('youtube.com/watch')) continue
-    const pts = puntuarCandidato(r, pista)
-    if (pts > mejorPts) { mejorPts = pts; mejorUrl = url }
+    if (!url.includes('youtube.com/watch') || vistos.has(url)) continue
+    vistos.add(url)
+    const puntos = puntuarCandidato(r, pista)
+    if (puntos < 10) continue
+    lista.push({
+      url,
+      titulo: String(r.title ?? r.fulltitle ?? 'Sin título'),
+      canal: String(r.channel ?? r.uploader ?? 'YouTube'),
+      duracionS: Number(r.duration ?? 0),
+      puntos
+    })
   }
+  return lista.sort((a, b) => b.puntos - a.puntos)
+}
 
-  return mejorPts >= 10 ? mejorUrl : null
+/** Elige la mejor URL de YouTube entre los resultados de búsqueda. */
+export function elegirMejorResultado(resultados: Record<string, unknown>[], pista: PistaSpotify): string | null {
+  return ordenarCandidatos(resultados, pista)[0]?.url ?? null
 }
 
 /** Genera consultas de búsqueda para YouTube a partir de metadatos de Spotify. */
 export function consultas(pista: PistaSpotify): string[] {
   const artista = pista.artistas[0] ?? ''
   const titulo = pista.titulo
-  if (!artista) return [titulo]
-  return [`"${artista}" "${titulo}"`, `${artista} ${titulo}`]
+  if (!artista) return [`${titulo} audio`, titulo]
+  return [`${artista} - ${titulo} official audio`, `"${artista}" "${titulo}"`, `${artista} ${titulo}`]
 }

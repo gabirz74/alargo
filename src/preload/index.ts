@@ -9,6 +9,7 @@ const suscribir = (canal: string, f: (d: any) => void): (() => void) => {
 
 const api = {
   info: () => inv('app:info'),
+  buscarActualizacion: () => inv('app:buscar-actualizacion'),
   ajustes: { leer: () => inv('ajustes:leer'), guardar: (a: unknown) => inv('ajustes:guardar', a) },
   motor: {
     estado: (c: string) => inv('motor:estado', c),
@@ -24,8 +25,10 @@ const api = {
     borrar: (id: string) => inv('proy:borrar', id),
     cancelar: (id: string) => inv('proy:cancelar', id),
     reintentar: (id: string) => inv('proy:reintentar', id),
+    reanalizar: (id: string, calidad?: 'alta' | 'rapida') => inv('proy:reanalizar', id, calidad),
     renombrar: (id: string, t: string, a: string) => inv('proy:renombrar', id, t, a),
-    desdeSpotify: (enlace: string) => inv('proy:desde-spotify', enlace),
+    desdeSpotify: (enlace: string, ytUrl?: string) => inv('proy:desde-spotify', enlace, ytUrl),
+    buscarSpotify: (enlace: string) => inv('proy:buscar-spotify', enlace),
     alEstadoSpotify: (f: (d: any) => void) => suscribir('spotify:estado', f),
     abrir: (id: string) => inv('proy:abrir', id),
     picosVentana: (id: string, ini: number, fin: number, pps: number, escala: number) => inv('proy:picos-ventana', id, ini, fin, pps, escala),
@@ -33,11 +36,13 @@ const api = {
     guardarEdicion: (id: string, ed: unknown) => inv('proy:guardar-edicion', id, ed),
     render: (id: string, ed: unknown) => inv('proy:render', id, ed),
     exportar: (id: string, ed: unknown, op: unknown) => inv('proy:exportar', id, ed, op),
+    exportarPack: (id: string, ed: unknown, op: unknown) => inv('proy:exportar-pack', id, ed, op),
     alEvento: (f: (d: any) => void) => suscribir('proy:evento', f),
     alExportar: (f: (d: any) => void) => suscribir('export:progreso', f)
   },
   sistema: {
     mostrar: (r: string) => inv('sis:mostrar', r),
+    abrirEnlace: (u: string) => inv('sis:abrir-enlace', u),
     carpeta: () => inv('sis:carpeta'),
     almacenamiento: () => inv('sis:almacenamiento'),
     abrirDatos: () => inv('sis:abrir-datos')

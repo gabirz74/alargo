@@ -26,7 +26,7 @@ function medidas(f: number): void {
 medidas(1)
 
 type Hit = { tipo: 'R' | 'intro' | 'introFin' | 'ac' | 'acFin' | 'playA' | 'playB' | 'corteX' | 'corteOrigX'; idx?: number; x0: number; x1: number; y0: number; y1: number }
-type Colores = Record<'kick' | 'surface' | 'sunken' | 'ink' | 'soft' | 'faint' | 'line' | 'accent' | 'graphite' | 'inst', string>
+type Colores = Record<'kick' | 'surface' | 'sunken' | 'ink' | 'soft' | 'faint' | 'line' | 'accent' | 'graphite' | 'inst' | 'ok', string>
 type Bandas = { bajos: Picos; medios: Picos; altos: Picos }
 type Detalle = { ini: number; fin: number; pps: number; original: Picos; voz: Picos; inst: Picos; bandas: Bandas }
 
@@ -36,7 +36,7 @@ function colores(): Colores {
   if (cacheColores?.tema === tema) return cacheColores.c
   const cs = getComputedStyle(document.documentElement)
   const g = (n: string): string => cs.getPropertyValue('--' + n).trim()
-  const c = { kick: g('kick') || '#e5484d', surface: g('surface'), sunken: g('sunken'), ink: g('ink'), soft: g('soft'), faint: g('faint'), line: g('line'), accent: g('accent'), graphite: g('graphite'), inst: g('inst') }
+  const c = { kick: g('kick') || '#e5484d', surface: g('surface'), sunken: g('sunken'), ink: g('ink'), soft: g('soft'), faint: g('faint'), line: g('line'), accent: g('accent'), graphite: g('graphite'), inst: g('inst'), ok: g('ok') || '#1f9d68' }
   cacheColores = { tema, c }
   return c
 }
@@ -92,7 +92,7 @@ export function Timeline(): JSX.Element {
   const hits = useRef<Hit[]>([])
   const arrastre = useRef<null | { tipo: Hit['tipo']; grab: number }>(null)
   const scrollRef = useRef(0)
-  const seleccion = useRef<null | { carril: 'A' | 'B'; a: number; b: number }>(null) // a, b: segundos (A: canción; B: resultado sin cortes)
+  const seleccion = useRef<null | { carril: 'A' | 'B'; modo: 'intro' | 'outro' | 'corte'; a: number; b: number }>(null) // a, b: segundos (A: canción; B: resultado sin cortes)
   const pan = useRef<null | { tipo: 'mini' | 'regla'; x0: number; sc0: number }>(null)
   const pausaSeguir = useRef(false)
   const tip = useRef<null | { x: number; y: number; texto: string }>(null)
@@ -472,7 +472,9 @@ export function Timeline(): JSX.Element {
       ctx.beginPath()
       ctx.rect(x0, A_Y, Math.max(8, x1 - x0), 30)
       ctx.clip()
-      const tIn = ajustarTexto(ctx, [`Intro · ${e.intro.bars} compases`, 'Intro'], x1 - x0 - 16)
+      const en = useStore.getState().idioma === 'en'
+      const lblCompas = en ? 'bars' : 'compases'
+      const tIn = ajustarTexto(ctx, [`Intro · ${e.intro.bars} ${lblCompas}`, 'Intro'], x1 - x0 - 16)
       if (tIn) ctx.fillText(tIn, x0 + 9, A_Y + 14.5)
       ctx.restore()
       ctx.fillStyle = C.graphite
@@ -481,16 +483,40 @@ export function Timeline(): JSX.Element {
       lista.push({ tipo: 'intro', x0, x1, y0: A_Y, y1: A_Y + 26 })
       lista.push({ tipo: 'introFin', x0: x1 - 7, x1: x1 + 7, y0: A_Y + 26, y1: A_Y + A_H })
     }
+    // bloque origen del outro en la canción original (cuando difiere o está activo)
+    if (e.outro?.enabled) {
+      const tOut = e.outro.fuente_s ?? e.intro.fuente_s ?? e.intro.start_s
+      const wOut = (e.outro.loop_bars || e.outro.bars) * t4
+      const xo0 = X(tOut)
+      const xo1 = X(tOut + wOut)
+      if (xo1 > -10 && xo0 < ancho + 10) {
+        ctx.fillStyle = C.ok
+        ctx.globalAlpha = 0.22
+        rr(ctx, xo0, A_Y + A_H - 22, Math.max(8, xo1 - xo0), 18, 5)
+        ctx.fill()
+        ctx.globalAlpha = 0.9
+        ctx.strokeStyle = C.ok
+        ctx.setLineDash([4, 3])
+        ctx.strokeRect(xo0 + 0.5, A_Y + A_H - 21.5, Math.max(7, xo1 - xo0 - 1), 17)
+        ctx.setLineDash([])
+        ctx.fillStyle = C.ok
+        const en = useStore.getState().idioma === 'en'
+        const tOu = ajustarTexto(ctx, [`Outro · ${e.outro.bars} ${en ? 'bars' : 'compases'}`, 'Outro'], xo1 - xo0 - 12)
+        if (tOu) ctx.fillText(tOu, Math.max(xo0 + 6, 4), A_Y + A_H - 13)
+        ctx.globalAlpha = 1
+      }
+    }
     // selección con el ratón en este carril
     if (seleccion.current && seleccion.current.carril === 'A') {
-      const { a: sa, b: sb } = seleccion.current
+      const { a: sa, b: sb, modo } = seleccion.current
       const xa = X(Math.min(sa, sb))
       const xb = X(Math.max(sa, sb))
-      ctx.fillStyle = C.accent
+      const colSel = modo === 'outro' ? C.ok : C.accent
+      ctx.fillStyle = colSel
       ctx.globalAlpha = 0.25
       ctx.fillRect(xa, A_Y, xb - xa, A_H)
       ctx.globalAlpha = 1
-      ctx.strokeStyle = C.accent
+      ctx.strokeStyle = colSel
       ctx.lineWidth = 2
       ctx.strokeRect(xa, A_Y + 1, xb - xa, A_H - 2)
       ctx.lineWidth = 1
@@ -512,7 +538,8 @@ export function Timeline(): JSX.Element {
       ctx.beginPath()
       ctx.rect(x0, A_Y, Math.max(8, x1 - x0), 30)
       ctx.clip()
-      const tAc = ajustarTexto(ctx, [`Acapela · ${e.acapela.bars} compases`, 'Acapela'], x1 - x0 - 16)
+      const en = useStore.getState().idioma === 'en'
+      const tAc = ajustarTexto(ctx, [`${en ? 'Acapella' : 'Acapela'} · ${e.acapela.bars} ${en ? 'bars' : 'compases'}`, en ? 'Acapella' : 'Acapela'], x1 - x0 - 16)
       if (tAc) ctx.fillText(tAc, x0 + 9, A_Y + 14.5)
       ctx.restore()
       ctx.fillStyle = C.accent
@@ -523,6 +550,7 @@ export function Timeline(): JSX.Element {
     }
     // entrada de la canción (donde entra la voz)
     {
+      const en = useStore.getState().idioma === 'en'
       const x = Math.round(X(e.song.start_s)) + 0.5
       ctx.strokeStyle = C.ink
       ctx.lineWidth = 1.5
@@ -538,11 +566,14 @@ export function Timeline(): JSX.Element {
       ctx.closePath()
       ctx.fill()
       ctx.fillStyle = C.soft
-      ctx.fillText('Entra la voz', x + 7, A_Y + A_H - 12)
+      ctx.fillText(en ? 'Vocals enter' : 'Entra la voz', x + 7, A_Y + A_H - 12)
       lista.unshift({ tipo: 'R', x0: x - 7, x1: x + 7, y0: A_Y + 26, y1: A_Y + A_H })
     }
     ctx.restore()
-    titulo(ctx, C, ancho, A_Y - 15, 'Canción original', 'aquí eliges qué trozos usar', 'original', lista)
+    {
+      const en = useStore.getState().idioma === 'en'
+      titulo(ctx, C, ancho, A_Y - 15, en ? 'Original track' : 'Canción original', en ? 'pick sections to use here' : 'aquí eliges qué trozos usar', 'original', lista)
+    }
     if (audio.modo === 'original') {
       const x = X(audio.tiempo)
       ctx.fillStyle = C.ink
@@ -565,14 +596,14 @@ export function Timeline(): JSX.Element {
         const x0 = X(s.ini)
         const x1 = X(s.fin)
         if (x1 < 0 || x0 > ancho) continue
-        const col = s.tipo === 'acapela' ? C.accent : s.tipo === 'intro' ? C.graphite : C.faint
+        const col = s.tipo === 'acapela' ? C.accent : s.tipo === 'outro' ? C.ok : s.tipo === 'intro' ? C.graphite : C.faint
         ctx.fillStyle = col
         ctx.globalAlpha = s.tipo === 'cancion' ? 0.05 : 0.1
         ctx.fillRect(x0, B_Y, x1 - x0, B_H)
         ctx.globalAlpha = 1
         const rs = useStore.getState().resalte
-        if (rs && Date.now() < rs.hasta && ((rs.zona === 'intro' && s.tipo === 'intro') || (rs.zona === 'acapela' && s.tipo === 'acapela'))) {
-          ctx.strokeStyle = C.accent
+        if (rs && Date.now() < rs.hasta && ((rs.zona === 'intro' && s.tipo === 'intro') || (rs.zona === 'acapela' && s.tipo === 'acapela') || (rs.zona === 'outro' && s.tipo === 'outro'))) {
+          ctx.strokeStyle = rs.zona === 'outro' ? C.ok : C.accent
           ctx.lineWidth = 3
           ctx.globalAlpha = Math.min(1, (rs.hasta - Date.now()) / 900)
           ctx.strokeRect(x0 + 1.5, B_Y + 1.5, x1 - x0 - 3, B_H - 3)
@@ -588,9 +619,28 @@ export function Timeline(): JSX.Element {
         ctx.restore()
         ctx.fillStyle = C.soft
         const nb = String(Math.round(((s.fin - s.ini) / t4) * 10) / 10).replace('.', ',')
+        const en = useStore.getState().idioma === 'en'
+        const lblC = en ? 'bars' : 'compases'
         const primeraCancion = s.tipo !== 'cancion' || info.segmentos.find((q) => q.tipo === 'cancion') === s
-        const etiqueta = !primeraCancion ? null : ajustarTexto(ctx, s.tipo === 'intro' ? [`Intro · ${nb} compases`, 'Intro'] : s.tipo === 'acapela' ? [`Acapela · ${nb} compases`, 'Acapela'] : ['Canción'], Math.min(x1, ancho) - Math.max(x0, 0) - 18)
+        const etiqueta = !primeraCancion ? null : ajustarTexto(ctx, s.tipo === 'intro' ? [`Intro · ${nb} ${lblC}`, 'Intro'] : s.tipo === 'acapela' ? [`${en ? 'Acapella' : 'Acapela'} · ${nb} ${lblC}`, en ? 'Acapella' : 'Acapela'] : s.tipo === 'outro' ? [`Outro · ${nb} ${lblC}`, 'Outro'] : [en ? 'Track' : 'Canción'], Math.min(x1, ancho) - Math.max(x0, 0) - 18)
         if (etiqueta) ctx.fillText(etiqueta, Math.max(x0, 0) + 10, B_Y + 15)
+        if (s.tipo === 'intro' && e.intro.progresiva?.on && e.intro.bars >= 2) {
+          const xm = Math.round(X(s.ini + Math.floor(e.intro.bars / 2) * t4)) + 0.5
+          if (xm > x0 + 16 && xm < x1 - 16) {
+            ctx.strokeStyle = C.soft
+            ctx.globalAlpha = 0.55
+            ctx.setLineDash([2, 2])
+            ctx.beginPath()
+            ctx.moveTo(xm, B_Y + 22)
+            ctx.lineTo(xm, B_Y + B_H - 4)
+            ctx.stroke()
+            ctx.setLineDash([])
+            ctx.globalAlpha = 0.8
+            ctx.fillStyle = C.soft
+            if (x1 - xm > 58) ctx.fillText(en ? '2nd half' : '2.ª mitad', xm + 6, B_Y + 30)
+            ctx.globalAlpha = 1
+          }
+        }
       }
       // uniones entre partes
       ctx.strokeStyle = C.ink
@@ -606,6 +656,79 @@ export function Timeline(): JSX.Element {
         ctx.setLineDash([])
       }
       ctx.globalAlpha = 1
+      // marcas visuales de efectos activos (intro, transición antes de la acapela y salida)
+      {
+        type MarcaFx = { ini: number; fin: number; etiqueta: string }
+        const marcasFx: MarcaFx[] = []
+        const segIntro = info.segmentos.find((s) => s.tipo === 'intro')
+        const segAc = info.segmentos.find((s) => s.tipo === 'acapela')
+        const fxi = e.fx?.intro
+        if (segIntro && fxi) {
+          const tFinI = segIntro.fin
+          if (fxi.filtro.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.filtro.compases * t4), fin: tFinI, etiqueta: 'Filtro' })
+          if (fxi.crescendo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Crescendo' })
+          if (fxi.bombo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Bombo' })
+          if (fxi.bombeo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Bombeo' })
+          if (fxi.bateria.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: '+Batería' })
+          if (fxi.riser.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.riser.compases * t4), fin: tFinI, etiqueta: 'Riser' })
+          if (fxi.platillo_inv.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.platillo_inv.tiempos * T), fin: tFinI, etiqueta: 'Platillo' })
+          if (fxi.sirena.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.sirena.compases * t4), fin: tFinI, etiqueta: 'Sirena' })
+          if (fxi.redoble.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.redoble.tiempos * T), fin: tFinI, etiqueta: 'Redoble' })
+          if (fxi.tartamudeo.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.tartamudeo.tiempos * T), fin: tFinI, etiqueta: 'Tartamudeo' })
+          if (fxi.freno.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.freno.tiempos * T), fin: tFinI, etiqueta: 'Freno' })
+          if (fxi.corte.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.corte.tiempos * T), fin: tFinI, etiqueta: 'Corte' })
+          if (fxi.impacto.on) marcasFx.push({ ini: tFinI, fin: Math.min(info.duracion_s, tFinI + 1.5), etiqueta: 'Golpe' })
+          if (fxi.caida_graves.on) marcasFx.push({ ini: tFinI, fin: Math.min(info.duracion_s, tFinI + 1.3), etiqueta: 'Sub grave' })
+        }
+        const ftr = e.fx?.transicion
+        if (segAc && ftr) {
+          const tA = segAc.ini
+          if (ftr.filtro.on) marcasFx.push({ ini: Math.max(0, tA - ftr.filtro.compases * t4), fin: tA, etiqueta: 'Filtro' })
+          if (ftr.riser.on) marcasFx.push({ ini: Math.max(0, tA - ftr.riser.compases * t4), fin: tA, etiqueta: 'Riser' })
+          if (ftr.platillo_inv.on) marcasFx.push({ ini: Math.max(0, tA - ftr.platillo_inv.tiempos * T), fin: tA, etiqueta: 'Platillo' })
+          if (ftr.sirena.on) marcasFx.push({ ini: Math.max(0, tA - ftr.sirena.compases * t4), fin: tA, etiqueta: 'Sirena' })
+          if (ftr.redoble.on) marcasFx.push({ ini: Math.max(0, tA - ftr.redoble.tiempos * T), fin: tA, etiqueta: 'Redoble' })
+          if (ftr.silencio.on) marcasFx.push({ ini: Math.max(0, tA - ftr.silencio.tiempos * T), fin: tA, etiqueta: 'Silencio' })
+          if (ftr.freno.on) marcasFx.push({ ini: Math.max(0, tA - ftr.freno.tiempos * T), fin: tA, etiqueta: 'Freno' })
+          if (ftr.tartamudeo.on) marcasFx.push({ ini: Math.max(0, tA - ftr.tartamudeo.tiempos * T), fin: tA, etiqueta: 'Tartamudeo' })
+          if (ftr.eco.on) marcasFx.push({ ini: Math.max(0, tA - T), fin: tA, etiqueta: 'Eco' })
+          if (ftr.impacto.on) marcasFx.push({ ini: tA, fin: Math.min(info.duracion_s, tA + 1.5), etiqueta: 'Golpe' })
+          if (ftr.caida_graves.on) marcasFx.push({ ini: tA, fin: Math.min(info.duracion_s, tA + 1.3), etiqueta: 'Sub grave' })
+        }
+        const fxs = e.fx?.salida
+        if (segAc && fxs) {
+          const tFin = info.duracion_s
+          if (fxs.bateria.on) marcasFx.push({ ini: segAc.ini, fin: segAc.fin, etiqueta: 'Bat. fondo' })
+          if (fxs.filtro.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.filtro.compases * t4), fin: segAc.fin, etiqueta: 'Filtro' })
+          if (fxs.corte_ritmico.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.corte_ritmico.compases * t4), fin: segAc.fin, etiqueta: 'Corte ritmo' })
+          if (fxs.freno.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.freno.tiempos * T), fin: segAc.fin, etiqueta: 'Freno' })
+          if (fxs.eco.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - 2 * T), fin: tFin, etiqueta: 'Eco' })
+          if (fxs.reverb.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.reverb.seg), fin: tFin, etiqueta: 'Reverb' })
+          if (fxs.impacto_final.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - 0.1), fin: tFin, etiqueta: 'Golpe final' })
+        }
+        // Agrupar efectos en la misma franja temporal para que no se pisen las etiquetas
+        const franjas: { ini: number; fin: number; etiquetas: string[] }[] = []
+        for (const mf of marcasFx) {
+          const existente = franjas.find((g) => Math.abs(g.ini - mf.ini) < 0.8 && Math.abs(g.fin - mf.fin) < 0.8)
+          if (existente) existente.etiquetas.push(mf.etiqueta)
+          else franjas.push({ ini: mf.ini, fin: mf.fin, etiquetas: [mf.etiqueta] })
+        }
+        ctx.font = '500 10px "Bricolage Grotesque Variable", system-ui, sans-serif'
+        for (const fr of franjas) {
+          const fx0 = Math.max(0, X(fr.ini))
+          const fx1 = Math.min(ancho, X(fr.fin))
+          if (fx1 < 0 || fx0 > ancho || fx1 - fx0 < 3) continue
+          ctx.fillStyle = C.accent
+          ctx.globalAlpha = 0.22
+          rr(ctx, fx0, B_Y + B_H - 18, Math.max(6, fx1 - fx0), 14, 4)
+          ctx.fill()
+          ctx.globalAlpha = 0.9
+          const textoFx = ajustarTexto(ctx, [`FX: ${fr.etiquetas.join(' · ')}`, fr.etiquetas.join('+'), 'FX'], fx1 - fx0 - 8)
+          if (textoFx) ctx.fillText(textoFx, fx0 + 4, B_Y + B_H - 11)
+          ctx.globalAlpha = 1
+        }
+        ctx.font = '500 12px "Bricolage Grotesque Variable", system-ui, sans-serif'
+      }
       // cortes que has hecho en el resultado: línea roja con su ✕
       cuts.forEach((c, i) => {
         const tj = info.cortes_s?.[i]
@@ -653,7 +776,10 @@ export function Timeline(): JSX.Element {
       ctx.lineWidth = 1
     }
     ctx.restore()
-    titulo(ctx, C, ancho, B_Y - 15, 'Tu extended', info ? `el resultado que se exporta · dura ${fmt(info.duracion_s)}` : 'el resultado que se exporta', 'resultado', lista)
+    {
+      const en = useStore.getState().idioma === 'en'
+      titulo(ctx, C, ancho, B_Y - 15, en ? 'Your extended' : 'Tu extended', info ? `${en ? 'final exported mix · length' : 'el resultado que se exporta · dura'} ${fmt(info.duracion_s)}` : en ? 'final exported mix' : 'el resultado que se exporta', 'resultado', lista)
+    }
     if (audio.modo === 'resultado') {
       const x = X(audio.tiempo)
       ctx.fillStyle = C.ink
@@ -756,10 +882,10 @@ export function Timeline(): JSX.Element {
       sucio.current = true
       return
     }
-    if (sel === 'intro' && y >= A_Y && y <= A_Y + A_H) {
+    if ((sel === 'intro' || sel === 'outro') && y >= A_Y && y <= A_Y + A_H) {
       ev.currentTarget.setPointerCapture(ev.pointerId)
       const ini = imantar(clamp(t, 0, an.duracion_s), 'bar', ev.altKey)
-      seleccion.current = { carril: 'A', a: ini, b: ini }
+      seleccion.current = { carril: 'A', modo: sel, a: ini, b: ini }
       sucio.current = true
       setCursor('crosshair')
       return
@@ -768,7 +894,7 @@ export function Timeline(): JSX.Element {
       ev.currentTarget.setPointerCapture(ev.pointerId)
       const cs = e.cortes_salida ?? []
       const u = imantar(aBruto(Math.max(0, t), cs), 'beat', ev.altKey)
-      seleccion.current = { carril: 'B', a: u, b: u }
+      seleccion.current = { carril: 'B', modo: 'corte', a: u, b: u }
       sucio.current = true
       setCursor('crosshair')
       return
@@ -879,7 +1005,7 @@ export function Timeline(): JSX.Element {
       return
     }
     if (seleccion.current && an) {
-      const { carril, a, b } = seleccion.current
+      const { carril, modo, a, b } = seleccion.current
       seleccion.current = null
       const st = useStore.getState()
       st.setSeleccionando(false)
@@ -887,6 +1013,10 @@ export function Timeline(): JSX.Element {
       const hi = Math.max(a, b)
       if (carril === 'B') {
         st.anadirCorte(lo, hi)
+      } else if (modo === 'outro') {
+        const bars = Math.round((hi - lo) / T4(an))
+        st.elegirTrozoOutro(lo)
+        if (bars >= 1) st.cambiar((e) => void (e.outro.bars = clamp(bars, 1, 32)), 'outro-bars')
       } else {
         const bars = Math.round((hi - lo) / T4(an))
         st.elegirTrozo(lo)

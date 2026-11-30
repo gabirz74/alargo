@@ -1,0 +1,6 @@
+Samples de audio incluidos bajo licencia CC0 1.0 Universal (Dominio Público):
+- crash.wav, cymb_swell.wav, snare_acustica.wav, bdrum.wav:
+  Versilian Studios Chamber Orchestra 2 Community Edition (VSCO-2-CE),
+  https://github.com/sgossner/VSCO-2-CE (CC0 1.0 Universal).
+- snare_club.wav, kick_club.wav:
+  Tapbeats, https://github.com/msitarzewski/tapbeats (CC0 1.0 Universal).

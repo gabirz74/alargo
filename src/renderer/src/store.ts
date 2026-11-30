@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { audio } from './audio'
-import type { Ajustes, Analisis, Edicion, Efectos, EstadoMotor, Hardware, InfoRender, Picos, Proyecto } from './types'
-import { clamp, decodificarPicos, normalizarCortes, snapBar } from './util'
+import { resolverIdioma, tx, type Idioma } from './i18n'
+import type { Actualizacion, Ajustes, Analisis, Edicion, Efectos, EstadoMotor, Hardware, InfoRender, Picos, Proyecto } from './types'
+import { clamp, decodificarPicos, decodificarVu, esQuickHitter, normalizarCortes, rangoQuickHitter, snapBar } from './util'
 
 type Abierto = {
   id: string
@@ -14,16 +15,18 @@ type Abierto = {
   deshacer: Edicion[]
   rehacer: Edicion[]
 }
-type Preview = { info: InfoRender | null; picos: Picos | null; renderizando: boolean; error: string | null }
+type Preview = { info: InfoRender | null; picos: Picos | null; vu: { fps: number; n: number; datos: Int8Array } | null; renderizando: boolean; error: string | null }
 type Instalacion = { activa: boolean; fase: string; fraction: number; detalle?: string; error?: string }
 export type Aviso = { id: number; texto: string; tipo: 'ok' | 'error' | 'info'; accion?: { texto: string; ruta?: string; abrir?: string } }
 type Vista = 'biblioteca' | 'editor' | 'ajustes'
-export type Zona = 'intro' | 'acapela' | 'fin' | 'introTodo' | 'corte'
+export type Zona = 'intro' | 'acapela' | 'fin' | 'introTodo' | 'corte' | 'outro'
 export type Resalte = { zona: Zona; hasta: number } | null
 
 type Store = {
   vista: Vista
-  info: { version: string; plataforma: string; arch: string; empaquetada: boolean; hardware?: Hardware } | null
+  idioma: Idioma
+  actualizacion: Actualizacion | null
+  info: { version: string; plataforma: string; arch: string; locale?: string; empaquetada: boolean; hardware?: Hardware } | null
   ajustes: Ajustes | null
   motor: EstadoMotor | null
   instalacion: Instalacion | null
@@ -40,13 +43,15 @@ type Store = {
   alto: number
   zoomFit: number
   setVista: (v: Partial<Pick<Store, 'iman' | 'seguir' | 'ondaModo' | 'alto' | 'zoomFit'>>) => void
-  seleccionando: false | 'intro' | 'corte'
-  setSeleccionando: (v: false | 'intro' | 'corte') => void
+  seleccionando: false | 'intro' | 'corte' | 'outro'
+  setSeleccionando: (v: false | 'intro' | 'corte' | 'outro') => void
   moverEntrada: (nuevoR: number, clave?: string) => void
   anadirCorte: (ini: number, fin: number) => void
   quitarCorte: (i: number) => void
   escucharCorte: (i: number) => void
   elegirTrozo: (startS: number | null) => void
+  elegirTrozoOutro: (startS: number | null) => void
+  alternarQuickHitter: () => void
   autoEscuchar: boolean
   resalte: Resalte
   guiaVista: boolean
@@ -65,7 +70,7 @@ type Store = {
   deshacer: () => void
   rehacer: () => void
   restablecer: () => void
-  restablecerSeccion: (z: 'intro' | 'voz' | 'acapela' | 'sonido' | 'efectos' | 'transicion') => void
+  restablecerSeccion: (z: 'intro' | 'voz' | 'acapela' | 'outro' | 'sonido' | 'efectos' | 'transicion') => void
   escucharZona: (z: Zona) => void
   setAutoEscuchar: (v: boolean) => void
   cerrarGuia: () => void
@@ -73,6 +78,11 @@ type Store = {
   reiniciarRejilla: () => void
   render: () => void
   exportar: () => Promise<void>
+  exportarPack: (variantes: ('extended' | 'quick_hitter' | 'instrumental' | 'acapela')[]) => Promise<void>
+  guardarPresetFx: (nombre: string) => Promise<void>
+  borrarPresetFx: (id: string) => Promise<void>
+  comprobarActualizacion: (manual?: boolean) => Promise<void>
+  descartarActualizacion: () => void
   setZoom: (z: number) => void
   avisar: (texto: string, tipo?: Aviso['tipo'], accion?: Aviso['accion']) => void
   quitarAviso: (id: number) => void
@@ -130,6 +140,10 @@ function sanear(e: Edicion, an: Analisis): void {
   e.song.start_s = clamp(e.song.start_s, 0, dur - 2)
   if (e.acapela.start_s !== null) e.acapela.start_s = clamp(e.acapela.start_s, 1, dur - 1)
   e.acapela.bars = clamp(Math.round(e.acapela.bars), 1, 64)
+  if (e.outro) {
+    e.outro.bars = clamp(Math.round(e.outro.bars), 1, 32)
+    if (e.outro.fuente_s !== null && e.outro.fuente_s !== undefined) e.outro.fuente_s = clamp(e.outro.fuente_s, 0, Math.max(0, dur - 4))
+  }
   e.cortes = e.cortes ?? []
   e.cortes_salida = e.cortes_salida ?? []
   e.intro.bars = clamp(Math.round(e.intro.bars), 1, 32)
@@ -137,13 +151,15 @@ function sanear(e: Edicion, an: Analisis): void {
 
 export const useStore = create<Store>((set, get) => ({
   vista: 'biblioteca',
+  idioma: resolverIdioma(),
+  actualizacion: null,
   info: null,
   ajustes: null,
   motor: null,
   instalacion: null,
   proyectos: [],
   abierto: null,
-  preview: { info: null, picos: null, renderizando: false, error: null },
+  preview: { info: null, picos: null, vu: null, renderizando: false, error: null },
   avisos: [],
   exportando: { activo: false, fraction: 0 },
   zoom: 0,
@@ -163,13 +179,14 @@ export const useStore = create<Store>((set, get) => ({
     const [info, ajustes, proyectos] = await Promise.all([api.info(), api.ajustes.leer(), api.proyectos.listar()])
     aplicarTema(ajustes.tema)
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => aplicarTema(get().ajustes?.tema ?? 'sistema'))
-    set({ info, ajustes, proyectos })
+    set({ info, ajustes, proyectos, idioma: resolverIdioma(ajustes.idioma, info.locale) })
+    void get().comprobarActualizacion(false)
     api.proyectos.alEvento((p: Proyecto) => {
       set((s) => {
         if (p.error === '__borrado__') return { proyectos: s.proyectos.filter((x) => x.id !== p.id) }
         const i = s.proyectos.findIndex((x) => x.id === p.id)
         if (i >= 0 && s.proyectos[i].estado !== 'listo' && p.estado === 'listo') {
-          window.setTimeout(() => get().avisar(`«${p.titulo}» está lista para editar`, 'ok', { texto: 'Abrir', abrir: p.id }), 0)
+          window.setTimeout(() => get().avisar(tx(get().idioma, `«${p.titulo}» está lista para editar`, `"${p.titulo}" is ready to edit`), 'ok', { texto: tx(get().idioma, 'Abrir', 'Open'), abrir: p.id }), 0)
         }
         if (i < 0) return { proyectos: [p, ...s.proyectos] }
         const copia = s.proyectos.slice()
@@ -189,7 +206,7 @@ export const useStore = create<Store>((set, get) => ({
 
   async guardarAjustes(a) {
     const r = await window.api.ajustes.guardar(a)
-    set({ ajustes: r })
+    set((s) => ({ ajustes: r, idioma: resolverIdioma(r.idioma, s.info?.locale) }))
     if (a.tema) aplicarTema(a.tema)
     if (a.calidad) await get().refrescarMotor()
   },
@@ -221,18 +238,18 @@ export const useStore = create<Store>((set, get) => ({
     if (!rutas.length) return
     const m = get().motor
     if (!m?.motorListo || m.faltan.length) {
-      get().avisar('Primero instala el motor de IA (una sola vez).', 'info')
+      get().avisar(tx(get().idioma, 'Primero instala el motor de IA (una sola vez).', 'Install the AI engine first (one-time setup).'), 'info')
       return
     }
     const nuevos: Proyecto[] = await window.api.proyectos.crear(rutas)
-    if (!nuevos.length) get().avisar('No he encontrado audio en lo que soltaste.', 'error')
-    else get().avisar(nuevos.length === 1 ? 'Analizando la canción…' : `Analizando ${nuevos.length} canciones…`, 'info')
+    if (!nuevos.length) get().avisar(tx(get().idioma, 'No he encontrado audio en lo que soltaste.', 'No supported audio files found.'), 'error')
+    else get().avisar(nuevos.length === 1 ? tx(get().idioma, 'Analizando la canción…', 'Analyzing track…') : tx(get().idioma, `Analizando ${nuevos.length} canciones…`, `Analyzing ${nuevos.length} tracks…`), 'info')
   },
 
   async elegirArchivos() {
     const m = get().motor
     if (!m?.motorListo || m.faltan.length) {
-      get().avisar('Primero instala el motor de IA (una sola vez).', 'info')
+      get().avisar(tx(get().idioma, 'Primero instala el motor de IA (una sola vez).', 'Install the AI engine first (one-time setup).'), 'info')
       return
     }
     await window.api.proyectos.elegir()
@@ -241,7 +258,7 @@ export const useStore = create<Store>((set, get) => ({
   async abrir(id) {
     const p = get().proyectos.find((x) => x.id === id)
     if (!p || p.estado !== 'listo') return
-    set({ vista: 'editor', abierto: null, preview: { info: null, picos: null, renderizando: true, error: null } })
+    set({ vista: 'editor', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
     try {
       const r = await window.api.proyectos.abrir(id)
       const edicion: Edicion = r.edicion ?? r.sugerencia
@@ -269,8 +286,8 @@ export const useStore = create<Store>((set, get) => ({
       set({ abierto })
       get().render()
     } catch (e: any) {
-      set({ vista: 'biblioteca', preview: { info: null, picos: null, renderizando: false, error: null } })
-      get().avisar('No se pudo abrir: ' + e.message, 'error')
+      set({ vista: 'biblioteca', preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
+      get().avisar(tx(get().idioma, 'No se pudo abrir: ', 'Could not open: ') + e.message, 'error')
     }
   },
 
@@ -279,7 +296,7 @@ export const useStore = create<Store>((set, get) => ({
     window.clearTimeout(temporizadorRender)
     const a = get().abierto
     if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
-    set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, renderizando: false, error: null } })
+    set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
     void window.api.proyectos.cerrar()
   },
 
@@ -295,9 +312,10 @@ export const useStore = create<Store>((set, get) => ({
     const cambioFxIntro = JSON.stringify(a.edicion.fx?.intro) !== JSON.stringify(nueva.fx?.intro)
     const cambioFxTrans = JSON.stringify(a.edicion.fx?.transicion) !== JSON.stringify(nueva.fx?.transicion)
     const cambioFxSalida = JSON.stringify(a.edicion.fx?.salida) !== JSON.stringify(nueva.fx?.salida)
+    const cambioOutro = JSON.stringify(a.edicion.outro) !== JSON.stringify(nueva.outro)
     const cambioFuente = JSON.stringify([a.edicion.intro.fuente_s, a.edicion.intro.capas]) !== JSON.stringify([nueva.intro.fuente_s, nueva.intro.capas])
     const cambioCortes = JSON.stringify([a.edicion.cortes, a.edicion.cortes_salida]) !== JSON.stringify([nueva.cortes, nueva.cortes_salida])
-    zonaPendiente = cambioCortes ? 'corte' : cambioFuente ? 'introTodo' : cambioIntro || cambioFxIntro ? 'intro' : cambioAcap || cambioFxTrans ? 'acapela' : cambioFxSalida ? 'fin' : null
+    zonaPendiente = cambioCortes ? 'corte' : cambioFuente ? 'introTodo' : cambioIntro || cambioFxIntro ? 'intro' : cambioAcap || cambioFxTrans ? 'acapela' : cambioOutro ? 'outro' : cambioFxSalida ? 'fin' : null
     const ahora = Date.now()
     const fusionar = !!clave && clave === ultimaClave && ahora - ultimoCambio < 900
     ultimaClave = clave ?? ''
@@ -353,6 +371,7 @@ export const useStore = create<Store>((set, get) => ({
         e.song.start_s = sug.song.start_s
       }
       if (z === 'acapela') e.acapela = { ...sug.acapela }
+      if (z === 'outro' && sug.outro) e.outro = { ...sug.outro }
       if (z === 'efectos') e.fx = JSON.parse(JSON.stringify(sug.fx))
       if (z === 'transicion') e.fx.transicion = JSON.parse(JSON.stringify(sug.fx.transicion))
       if (z === 'sonido') {
@@ -378,6 +397,11 @@ export const useStore = create<Store>((set, get) => ({
     }
     if (z === 'fin') {
       audio.tramo(Math.max(0, info.duracion_s - 14), info.duracion_s)
+      return
+    }
+    if (z === 'outro') {
+      const segOut = info.segmentos.find((s) => s.tipo === 'outro')
+      if (segOut) audio.tramo(Math.max(0, segOut.ini - 4), Math.min(info.duracion_s, segOut.ini + 8))
       return
     }
     const seg = info.segmentos.find((s) => (z === 'intro' ? s.tipo === 'cancion' : s.tipo === 'acapela'))
@@ -440,6 +464,33 @@ export const useStore = create<Store>((set, get) => ({
     }, 'trozo')
   },
 
+  elegirTrozoOutro(startS) {
+    get().cambiar((e) => {
+      e.outro.fuente_s = startS === null ? null : startS
+    }, 'trozoOutro')
+  },
+
+  alternarQuickHitter() {
+    const a = get().abierto
+    if (!a) return
+    const an = a.analisis
+    const activo = esQuickHitter(a.edicion, an)
+    const iniObj = an.quick_hitter?.ini_s ?? snapBar(an, a.edicion.song.start_s + 4 * 4 * an.grid.T)
+    get().cambiar((e) => {
+      if (activo) {
+        e.cortes = (e.cortes ?? []).filter((c) => !(Math.abs(c.ini_s - iniObj) < 0.6 && c.fin_s - c.ini_s > 4))
+        return
+      }
+      if (!e.acapela.enabled && !e.outro.enabled) {
+        if (e.acapela.start_s !== null) e.acapela.enabled = true
+        else e.outro.enabled = true
+      }
+      const r = rangoQuickHitter(e, an)
+      if (!r) return
+      e.cortes = normalizarCortes([...(e.cortes ?? []), r])
+    }, 'quickHitter')
+  },
+
   setAutoEscuchar(v) {
     guardarLS('alargo-auto', v ? '1' : '0')
     set({ autoEscuchar: v })
@@ -484,7 +535,15 @@ export const useStore = create<Store>((set, get) => ({
         if (get().abierto?.id !== a.id) return
         const quedabaSonando = audio.sonando
         audio.cargarResultado(info.url)
-        set({ preview: { info, picos: decodificarPicos(info.picos), renderizando: false, error: null } })
+        set({
+          preview: {
+            info,
+            picos: decodificarPicos(info.picos),
+            vu: info.vu ? decodificarVu(info.vu) : null,
+            renderizando: false,
+            error: null
+          }
+        })
         if (zonaPendiente) {
           const z = zonaPendiente
           zonaPendiente = null
@@ -505,7 +564,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async exportar() {
-    const { abierto, ajustes } = get()
+    const { abierto, ajustes, idioma } = get()
     if (!abierto || !ajustes) return
     const { analisis: an, proyecto } = abierto
     const nombre = ajustes.patron
@@ -519,13 +578,75 @@ export const useStore = create<Store>((set, get) => ({
         nombre,
         etiquetas: { title: `${an.titulo} (Extended)`, artist: an.artista, comment: 'Creado con Alargo' }
       })
-      if (!r.cancelado) get().avisar('Extended guardado', 'ok', { texto: 'Mostrar en carpeta', ruta: r.archivo })
+      if (!r.cancelado) get().avisar(tx(idioma, 'Extended guardado', 'Extended saved'), 'ok', { texto: tx(idioma, 'Mostrar en carpeta', 'Show in folder'), ruta: r.archivo })
     } catch (e: any) {
-      get().avisar('No se pudo exportar: ' + e.message, 'error')
+      get().avisar(tx(idioma, 'No se pudo exportar: ', 'Export failed: ') + e.message, 'error')
     } finally {
       set({ exportando: { activo: false, fraction: 0 } })
     }
   },
+
+  async exportarPack(variantes) {
+    const { abierto, ajustes, idioma } = get()
+    if (!abierto || !ajustes || !variantes.length) return
+    const { analisis: an, proyecto } = abierto
+    const baseRaw = ajustes.patron
+      .replaceAll('{titulo}', an.titulo || proyecto.titulo)
+      .replaceAll('{artista}', an.artista || proyecto.artista)
+      .replaceAll('{bpm}', String(Math.round(an.bpm)))
+    const baseNombre = baseRaw.replace(/\s*\(Extended\)\s*$/i, '').trim() || an.titulo || proyecto.titulo
+    set({ exportando: { activo: true, fraction: 0 } })
+    try {
+      const r = await window.api.proyectos.exportarPack(abierto.id, abierto.edicion, {
+        formato: ajustes.formato,
+        baseNombre,
+        variantes,
+        etiquetas: { title: an.titulo || proyecto.titulo, artist: an.artista, comment: 'Creado con Alargo' }
+      })
+      if (!r.cancelado && r.archivos?.length) {
+        get().avisar(
+          tx(idioma, `${r.archivos.length} versiones exportadas`, `${r.archivos.length} versions exported`),
+          'ok',
+          { texto: tx(idioma, 'Mostrar en carpeta', 'Show in folder'), ruta: r.archivos[0] }
+        )
+      }
+    } catch (e: any) {
+      get().avisar(tx(idioma, 'No se pudo exportar el paquete: ', 'Pack export failed: ') + e.message, 'error')
+    } finally {
+      set({ exportando: { activo: false, fraction: 0 } })
+    }
+  },
+
+  async guardarPresetFx(nombre) {
+    const a = get().abierto
+    const aj = get().ajustes
+    const clean = nombre.trim()
+    if (!a || !aj || !clean) return
+    const id = 'fx-' + Date.now().toString(36)
+    const fx = clonar(a.edicion.fx)
+    fx.preset = 'personalizado'
+    const actual = aj.presetsFx ?? []
+    await get().guardarAjustes({ presetsFx: [...actual, { id, nombre: clean, fx }] })
+    get().avisar(tx(get().idioma, `Preset «${clean}» guardado`, `Preset "${clean}" saved`), 'ok')
+  },
+
+  async borrarPresetFx(id) {
+    const aj = get().ajustes
+    if (!aj) return
+    await get().guardarAjustes({ presetsFx: (aj.presetsFx ?? []).filter((p) => p.id !== id) })
+  },
+
+  async comprobarActualizacion(manual = false) {
+    try {
+      const res: Actualizacion = await window.api.buscarActualizacion()
+      if (res.hay) set({ actualizacion: res })
+      else if (manual) get().avisar(tx(get().idioma, `Tienes la última versión (${res.actual})`, `You are up to date (${res.actual})`), 'ok')
+    } catch {
+      if (manual) get().avisar(tx(get().idioma, 'No se pudo comprobar si hay actualizaciones', 'Could not check for updates'), 'info')
+    }
+  },
+
+  descartarActualizacion: () => set({ actualizacion: null }),
 
   setZoom: (z) => set({ zoom: z }),
 

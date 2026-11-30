@@ -95,6 +95,7 @@ export function crear(rutas: string[], calidad: 'alta' | 'rapida'): Proyecto[] {
 }
 
 const cola: string[] = []
+const entradaRespaldo = new Map<string, string>()
 let corriendo: { id: string; motor: Motor } | null = null
 
 async function siguiente(): Promise<void> {
@@ -108,14 +109,23 @@ async function siguiente(): Promise<void> {
   p.estado = 'analizando'
   p.inicio = Date.now()
   avisar(p)
+  const alt = entradaRespaldo.get(id)
+  entradaRespaldo.delete(id)
+  const tituloPrev = p.titulo
+  const artistaPrev = p.artista
   try {
-    const r = await motor.pedir('analyze', { proyecto: dirProyecto(id), entrada: p.archivo, calidad: p.calidad }, (pr) => {
+    const r = await motor.pedir('analyze', { proyecto: dirProyecto(id), entrada: alt ?? p.archivo, calidad: p.calidad }, (pr) => {
       p.progreso = pr.fraction
       p.etapa = pr.stage
       avisar(p)
     })
     const meta = r.proyecto as Proyecto
     Object.assign(p, meta, { estado: 'listo' as const, progreso: 1, error: undefined })
+    if (alt) {
+      p.titulo = tituloPrev || p.titulo
+      p.artista = artistaPrev || p.artista
+      p.archivo = meta.archivo || p.archivo
+    }
     escribirMeta(p)
     enMemoria.delete(id)
     avisar({ ...p })
@@ -143,9 +153,18 @@ export function cancelar(id: string): void {
 }
 
 export function reintentar(id: string): void {
+  reanalizar(id)
+}
+
+export function reanalizar(id: string, calidad?: 'alta' | 'rapida'): void {
   const m = leerMeta(id)
-  if (!m || !existsSync(m.archivo)) throw new Error('No se encuentra el archivo original: ' + (m?.archivo ?? id))
-  const p: Proyecto = { ...m, estado: 'en_cola', error: undefined, progreso: 0 }
+  if (!m) throw new Error('Proyecto no encontrado: ' + id)
+  if (enMemoria.has(id) || cola.includes(id)) return
+  const respaldo = join(dirProyecto(id), 'pistas', 'original.flac')
+  const tieneOrig = existsSync(m.archivo)
+  if (!tieneOrig && !existsSync(respaldo)) throw new Error('No se encuentra el archivo original: ' + m.archivo)
+  if (!tieneOrig) entradaRespaldo.set(id, respaldo)
+  const p: Proyecto = { ...m, calidad: calidad ?? m.calidad, estado: 'en_cola', error: undefined, progreso: 0 }
   enMemoria.set(id, p)
   cola.push(id)
   avisar(p)

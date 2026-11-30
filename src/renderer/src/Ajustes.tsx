@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTr } from './i18n'
 import { useStore } from './store'
 import { Barra, Btn, BtnIcono, Fila, Interruptor, Segmentado } from './ui'
 import { fmtMB } from './util'
@@ -13,7 +14,8 @@ function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode
 }
 
 export function Ajustes(): JSX.Element {
-  const { ajustes, guardarAjustes, irA, motor, instalacion, descargarModelos, info, avisar } = useStore()
+  const { ajustes, guardarAjustes, irA, motor, instalacion, descargarModelos, info, avisar, actualizacion, comprobarActualizacion } = useStore()
+  const tr = useTr()
   const [alm, setAlm] = useState<{ motor: number; modelos: number; proyectos: number; carpeta: string; n: number } | null>(null)
   const [confirmar, setConfirmar] = useState(false)
   const mac = info?.plataforma === 'darwin'
@@ -24,90 +26,115 @@ export function Ajustes(): JSX.Element {
   return (
     <div className="flex h-full flex-col">
       <header className={`drag flex h-14 shrink-0 items-center gap-2 pr-4 ${mac ? 'pl-24' : 'pl-4'}`}>
-        <BtnIcono n="atras" titulo="Volver" onClick={() => irA('biblioteca')} />
-        <h1 className="display text-[20px] font-bold">Ajustes</h1>
+        <BtnIcono n="atras" titulo={tr('Volver', 'Back')} onClick={() => irA('biblioteca')} />
+        <h1 className="display text-[20px] font-bold">{tr('Ajustes', 'Settings')}</h1>
       </header>
       <main className="flex-1 overflow-y-auto px-8 pb-12">
         <div className="mx-auto max-w-[680px] pt-3">
-          <Grupo titulo="Calidad del análisis">
-            <Fila etiqueta="Modelo de voz" ayuda="Alta usa BS-Roformer (la mejor separación). Rápida usa solo Demucs.">
-              <Segmentado valor={ajustes.calidad} opciones={[{ v: 'alta', t: 'Alta' }, { v: 'rapida', t: 'Rápida' }]} onChange={(v) => void guardarAjustes({ calidad: v })} />
+          {actualizacion?.hay && (
+            <div className="mb-7 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-accent-soft px-5 py-3.5 text-[13px]">
+              <div>
+                <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
+                <span className="ml-2 text-soft">{tr(`Tienes la ${actualizacion.actual}`, `Current: ${actualizacion.actual}`)}</span>
+              </div>
+              {actualizacion.url && (
+                <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
+                  {tr('Descargar', 'Download')}
+                </Btn>
+              )}
+            </div>
+          )}
+
+          <Grupo titulo={tr('Calidad del análisis', 'Analysis quality')}>
+            <Fila etiqueta={tr('Modelo de voz', 'Vocal separation model')} ayuda={tr('Alta usa BS-Roformer (la mejor separación). Rápida usa solo Demucs.', 'High uses BS-Roformer (best separation). Fast uses Demucs only.')}>
+              <Segmentado valor={ajustes.calidad} opciones={[{ v: 'alta', t: tr('Alta', 'High') }, { v: 'rapida', t: tr('Rápida', 'Fast') }]} onChange={(v) => void guardarAjustes({ calidad: v })} />
             </Fila>
             {info?.hardware && (
               <Fila
-                etiqueta="Tu equipo y aceleración"
-                ayuda={`${info.hardware.gpu ?? info.hardware.cpu} · ${info.hardware.ramGb} GB RAM · Alta: ${info.hardware.tiempoEstimadoAlta} · Rápida: ${info.hardware.tiempoEstimadoRapida}`}
+                etiqueta={tr('Tu equipo y aceleración', 'Hardware & acceleration')}
+                ayuda={`${info.hardware.gpu ?? info.hardware.cpu} · ${info.hardware.ramGb} GB RAM · ${tr('Alta', 'High')}: ${info.hardware.tiempoEstimadoAlta} · ${tr('Rápida', 'Fast')}: ${info.hardware.tiempoEstimadoRapida}`}
               >
                 <span className="text-[13px] font-medium text-soft">
                   {motor?.aceleracionActual === 'cuda'
                     ? 'GPU NVIDIA (CUDA)'
                     : motor?.aceleracionActual === 'mps'
-                      ? 'Chip Apple (MPS)'
+                      ? 'Apple Silicon (MPS)'
                       : info.hardware.aceleracion}
                 </span>
               </Fila>
             )}
             {faltaAlta && (
               <div className="flex items-center justify-between gap-4 border-t border-line py-3">
-                <span className="text-[13px] text-soft">El modelo de alta calidad no está descargado (610 MB).</span>
+                <span className="text-[13px] text-soft">{tr('El modelo de alta calidad no está descargado (610 MB).', 'High quality model not downloaded yet (610 MB).')}</span>
                 {instalacion?.activa ? (
                   <div className="w-40"><Barra valor={instalacion.fraction} /></div>
                 ) : (
-                  <Btn variante="primario" tam="sm" icono="bajar" onClick={() => void descargarModelos()}>Descargar</Btn>
+                  <Btn variante="primario" tam="sm" icono="bajar" onClick={() => void descargarModelos()}>{tr('Descargar', 'Download')}</Btn>
                 )}
               </div>
             )}
           </Grupo>
 
-          <Grupo titulo="Apariencia">
-            <Fila etiqueta="Tema">
-              <Segmentado valor={ajustes.tema} opciones={[{ v: 'sistema', t: 'Sistema' }, { v: 'claro', t: 'Claro' }, { v: 'oscuro', t: 'Oscuro' }]} onChange={(v) => void guardarAjustes({ tema: v })} />
+          <Grupo titulo={tr('Apariencia e idioma', 'Appearance & language')}>
+            <Fila etiqueta={tr('Tema', 'Theme')}>
+              <Segmentado valor={ajustes.tema} opciones={[{ v: 'sistema', t: tr('Sistema', 'System') }, { v: 'claro', t: tr('Claro', 'Light') }, { v: 'oscuro', t: tr('Oscuro', 'Dark') }]} onChange={(v) => void guardarAjustes({ tema: v })} />
+            </Fila>
+            <Fila etiqueta={tr('Idioma', 'Language')}>
+              <Segmentado valor={ajustes.idioma ?? 'sistema'} opciones={[{ v: 'sistema', t: tr('Sistema', 'System') }, { v: 'es', t: 'Español' }, { v: 'en', t: 'English' }]} onChange={(v) => void guardarAjustes({ idioma: v })} />
+            </Fila>
+            <Fila etiqueta={tr('Vista por defecto del editor', 'Default editor view')} ayuda={tr('Puedes cambiar entre Modo Rápido y Estudio Pro en cualquier momento.', 'Switch anytime between Quick Mode and Studio Pro inside the editor.')}>
+              <Segmentado valor={ajustes.vistaEditor ?? 'pro'} opciones={[{ v: 'rapido', t: tr('Rápido', 'Quick') }, { v: 'pro', t: tr('Estudio Pro', 'Studio Pro') }]} onChange={(v) => void guardarAjustes({ vistaEditor: v })} />
             </Fila>
           </Grupo>
 
-          <Grupo titulo="Exportación">
-            <Fila etiqueta="Formato">
+          <Grupo titulo={tr('Exportación', 'Export')}>
+            <Fila etiqueta={tr('Formato', 'Format')}>
               <Segmentado valor={ajustes.formato} opciones={[{ v: 'mp3', t: 'MP3' }, { v: 'wav', t: 'WAV' }, { v: 'flac', t: 'FLAC' }]} onChange={(v) => void guardarAjustes({ formato: v })} />
             </Fila>
             {ajustes.formato === 'mp3' && (
-              <Fila etiqueta="Calidad MP3">
+              <Fila etiqueta={tr('Calidad MP3', 'MP3 bitrate')}>
                 <Segmentado valor={ajustes.kbps} opciones={[{ v: 192, t: '192' }, { v: 256, t: '256' }, { v: 320, t: '320 kbps' }]} onChange={(v) => void guardarAjustes({ kbps: v })} />
               </Fila>
             )}
             {ajustes.formato !== 'mp3' && (
-              <Fila etiqueta="Profundidad">
-                <Segmentado valor={ajustes.bits} opciones={[{ v: 16, t: '16 bits' }, { v: 24, t: '24 bits' }]} onChange={(v) => void guardarAjustes({ bits: v })} />
+              <Fila etiqueta={tr('Profundidad', 'Bit depth')}>
+                <Segmentado valor={ajustes.bits} opciones={[{ v: 16, t: tr('16 bits', '16-bit') }, { v: 24, t: tr('24 bits', '24-bit') }]} onChange={(v) => void guardarAjustes({ bits: v })} />
               </Fila>
             )}
-            <Fila etiqueta="Portada" ayuda="Se copia de la canción original. «Con marca» añade una franja con EXTENDED.">
-              <Segmentado valor={ajustes.portada} opciones={[{ v: 'marca', t: 'Con marca' }, { v: 'igual', t: 'Igual' }, { v: 'ninguna', t: 'Sin portada' }]} onChange={(v) => void guardarAjustes({ portada: v })} />
+            <Fila etiqueta={tr('Portada', 'Artwork')} ayuda={tr('Se copia de la canción original. «Con marca» añade una franja con EXTENDED.', 'Copied from source track. "Badged" adds an EXTENDED banner.')}>
+              <Segmentado valor={ajustes.portada} opciones={[{ v: 'marca', t: tr('Con marca', 'Badged') }, { v: 'igual', t: tr('Igual', 'Original') }, { v: 'ninguna', t: tr('Sin portada', 'None') }]} onChange={(v) => void guardarAjustes({ portada: v })} />
             </Fila>
-            <Fila etiqueta="Nombre del archivo" ayuda="Puedes usar {titulo}, {artista} y {bpm}.">
+            <Fila etiqueta={tr('Nombre del archivo', 'Filename pattern')} ayuda={tr('Puedes usar {titulo}, {artista} y {bpm}.', 'Available placeholders: {titulo}, {artista}, {bpm}.')}>
               <input value={ajustes.patron} onChange={(e) => void guardarAjustes({ patron: e.target.value })} className="no-drag h-9 w-56 rounded-xl bg-sunken px-3 text-[13px] outline-none focus:ring-2 focus:ring-accent" />
             </Fila>
-            <Fila etiqueta="Carpeta de salida" ayuda={ajustes.carpetaSalida}>
-              <Btn tam="sm" onClick={() => void window.api.sistema.carpeta().then((c: string | null) => c && guardarAjustes({ carpetaSalida: c }))}>Cambiar</Btn>
+            <Fila etiqueta={tr('Carpeta de salida', 'Output folder')} ayuda={ajustes.carpetaSalida}>
+              <Btn tam="sm" onClick={() => void window.api.sistema.carpeta().then((c: string | null) => c && guardarAjustes({ carpetaSalida: c }))}>{tr('Cambiar', 'Change')}</Btn>
             </Fila>
-            <Fila etiqueta="Preguntar dónde guardar" ayuda="Si lo apagas, se guarda directamente en la carpeta de salida.">
-              <Interruptor etiqueta="Preguntar dónde guardar" valor={ajustes.preguntarDonde} onChange={(v) => void guardarAjustes({ preguntarDonde: v })} />
+            <Fila etiqueta={tr('Preguntar dónde guardar', 'Ask where to save')} ayuda={tr('Si lo apagas, se guarda directamente en la carpeta de salida.', 'When off, exports directly to the output folder.')}>
+              <Interruptor etiqueta={tr('Preguntar dónde guardar', 'Ask where to save')} valor={ajustes.preguntarDonde} onChange={(v) => void guardarAjustes({ preguntarDonde: v })} />
             </Fila>
           </Grupo>
 
-          <Grupo titulo="Espacio en disco">
-            <Fila etiqueta="Motor de IA y Python" ayuda="Se instala una vez y se puede borrar cuando quieras."><span className="num text-soft">{alm ? fmtMB(alm.motor) : '…'}</span></Fila>
-            <Fila etiqueta="Modelos"><span className="num text-soft">{alm ? fmtMB(alm.modelos) : '…'}</span></Fila>
-            <Fila etiqueta="Canciones analizadas" ayuda={alm ? `${alm.n} en la biblioteca. Quitar una canción libera su espacio.` : undefined}><span className="num text-soft">{alm ? fmtMB(alm.proyectos) : '…'}</span></Fila>
+          <Grupo titulo={tr('Espacio en disco', 'Storage')}>
+            <Fila etiqueta={tr('Motor de IA y Python', 'AI Engine & Python')} ayuda={tr('Se instala una vez y se puede borrar cuando quieras.', 'Installed once and removable anytime.')}><span className="num text-soft">{alm ? fmtMB(alm.motor) : '…'}</span></Fila>
+            <Fila etiqueta={tr('Modelos', 'Models')}><span className="num text-soft">{alm ? fmtMB(alm.modelos) : '…'}</span></Fila>
+            <Fila etiqueta={tr('Canciones analizadas', 'Analyzed tracks')} ayuda={alm ? tr(`${alm.n} en la biblioteca. Quitar una canción libera su espacio.`, `${alm.n} in library. Removing a track frees disk space.`) : undefined}><span className="num text-soft">{alm ? fmtMB(alm.proyectos) : '…'}</span></Fila>
             <div className="flex flex-wrap gap-2 border-t border-line py-3">
-              <Btn tam="sm" onClick={() => void window.api.sistema.abrirDatos()}>Abrir carpeta de datos</Btn>
+              <Btn tam="sm" onClick={() => void window.api.sistema.abrirDatos()}>{tr('Abrir carpeta de datos', 'Open data folder')}</Btn>
               {confirmar ? (
-                <Btn tam="sm" variante="peligro" onClick={() => void window.api.motor.desinstalar().then(() => { setConfirmar(false); cargar(); void useStore.getState().refrescarMotor(); avisar('Motor desinstalado. Podrás volver a instalarlo cuando quieras.', 'info') })}>Confirmar: borrar motor y modelos</Btn>
+                <Btn tam="sm" variante="peligro" onClick={() => void window.api.motor.desinstalar().then(() => { setConfirmar(false); cargar(); void useStore.getState().refrescarMotor(); avisar(tr('Motor desinstalado. Podrás volver a instalarlo cuando quieras.', 'Engine removed. You can reinstall anytime.'), 'info') })}>{tr('Confirmar: borrar motor y modelos', 'Confirm: remove engine & models')}</Btn>
               ) : (
-                <Btn tam="sm" variante="fantasma" onClick={() => setConfirmar(true)}>Desinstalar motor y modelos</Btn>
+                <Btn tam="sm" variante="fantasma" onClick={() => setConfirmar(true)}>{tr('Desinstalar motor y modelos', 'Uninstall engine & models')}</Btn>
               )}
             </div>
           </Grupo>
 
-          <p className="text-[12px] text-faint">Alargo {info?.version} · Licencia MIT · Los modelos tienen sus propias licencias de código abierto.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[12px] text-faint">
+            <span>Alargo {info?.version} · {tr('Licencia MIT · Los modelos tienen sus propias licencias de código abierto.', 'MIT License · AI models retain their own open-source licenses.')}</span>
+            <Btn tam="sm" variante="fantasma" onClick={() => void comprobarActualizacion(true)}>
+              {tr('Buscar actualizaciones', 'Check for updates')}
+            </Btn>
+          </div>
         </div>
       </main>
     </div>

@@ -9,7 +9,7 @@ import * as proy from './projects'
 import { guardarAjustes, leerAjustes, type Ajustes } from './settings'
 import { desinstalarMotor, descargarModelos, estadoMotor, instalarMotor } from './setup'
 import { detectarHardware } from './hardware'
-import { parsearEnlaceSpotify, metadatosSpotify, consultas, elegirMejorResultado } from './spotifytrack'
+import { parsearEnlaceSpotify, metadatosSpotify, consultas, ordenarCandidatos } from './spotifytrack'
 import { buscarEnYoutube, descargarAudio, borrarTmp } from './ytdlp'
 
 const aTodas = (canal: string, dato: unknown): void => {
@@ -26,9 +26,33 @@ export function registrarIpc(): void {
     version: app.getVersion(),
     plataforma: process.platform,
     arch: process.arch,
+    locale: app.getLocale(),
     empaquetada: app.isPackaged,
     hardware: detectarHardware()
   }))
+
+  ipcMain.handle('app:buscar-actualizacion', async () => {
+    const actual = app.getVersion()
+    try {
+      const r = await fetch('https://atrapo.vercel.app/alargo/version.json', { signal: AbortSignal.timeout(5000) })
+      if (!r.ok) return { hay: false, actual }
+      const d = (await r.json()) as { version?: string; date?: string; downloads?: Record<string, { url?: string }> }
+      const nueva = (d.version ?? '').trim()
+      if (!nueva) return { hay: false, actual }
+      const cmp = (a: string, b: string): number => {
+        const pa = a.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0)
+        const pb = b.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0)
+        for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0)
+        return 0
+      }
+      if (cmp(nueva, actual) <= 0) return { hay: false, actual }
+      const clave = process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : 'win-x64'
+      const url = d.downloads?.[clave]?.url ?? 'https://atrapo.vercel.app/alargo'
+      return { hay: true, actual, nueva, url, fecha: d.date }
+    } catch {
+      return { hay: false, actual }
+    }
+  })
 
   ipcMain.handle('ajustes:leer', () => leerAjustes())
   ipcMain.handle('ajustes:guardar', (_e, a: Partial<Ajustes>) => guardarAjustes(a))
@@ -76,10 +100,36 @@ export function registrarIpc(): void {
       return { ok: false, error: e.message as string }
     }
   })
+  ipcMain.handle('proy:reanalizar', (_e, id: string, calidad?: 'alta' | 'rapida') => {
+    try {
+      proy.reanalizar(id, calidad)
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message as string }
+    }
+  })
   ipcMain.handle('proy:renombrar', (_e, id: string, t: string, a: string) => proy.renombrar(id, t, a))
 
+  // Busca coincidencias en YouTube para un enlace de Spotify (para elegir versión manualmente si se desea).
+  ipcMain.handle('proy:buscar-spotify', async (_e, enlace: string) => {
+    try {
+      const id = parsearEnlaceSpotify(enlace)
+      const pista = await metadatosSpotify(id)
+      const todos: Record<string, unknown>[] = []
+      for (const q of consultas(pista)) {
+        const resultados = await buscarEnYoutube(q, 6)
+        todos.push(...resultados)
+        if (ordenarCandidatos(todos, pista).length >= 3) break
+      }
+      const candidatos = ordenarCandidatos(todos, pista).slice(0, 5)
+      return { ok: true, pista, candidatos }
+    } catch (e: any) {
+      return { ok: false, error: e.message as string }
+    }
+  })
+
   // Descarga una canción de Spotify (solo track individual), la analiza y borra el temporal.
-  ipcMain.handle('proy:desde-spotify', async (_e, enlace: string) => {
+  ipcMain.handle('proy:desde-spotify', async (_e, enlace: string, ytUrlElegida?: string) => {
     const aviso = (d: unknown): void => aTodas('spotify:estado', d)
     let dirTmp: string | null = null
     try {
@@ -90,20 +140,29 @@ export function registrarIpc(): void {
       aviso({ fase: 'buscando', mensaje: 'Buscando la canción en Spotify…' })
       const pista = await metadatosSpotify(id)
 
-      // 3. Buscar la mejor coincidencia en YouTube
-      let ytUrl: string | null = null
-      for (const q of consultas(pista)) {
-        aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» en YouTube…` })
-        const resultados = await buscarEnYoutube(q, 8)
-        ytUrl = elegirMejorResultado(resultados, pista)
-        if (ytUrl) break
+      // 3. Buscar la mejor coincidencia en YouTube (o usar la elegida manualmente)
+      let ytUrl: string | null = ytUrlElegida ?? null
+      let ytNombre = ''
+      if (!ytUrl) {
+        for (const q of consultas(pista)) {
+          aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» en YouTube…` })
+          const resultados = await buscarEnYoutube(q, 8)
+          const mejor = ordenarCandidatos(resultados, pista)[0]
+          if (mejor) {
+            ytUrl = mejor.url
+            ytNombre = `${mejor.titulo} (${mejor.canal})`
+            break
+          }
+        }
       }
       if (!ytUrl) throw new Error('No se encontró una coincidencia fiable de esta canción en YouTube.')
 
       // 4. Descargar a un directorio temporal del sistema
       dirTmp = join(tmpdir(), `alargo-spotify-${randomBytes(4).toString('hex')}`)
-      aviso({ fase: 'descargando', mensaje: 'Descargando el audio…', progreso: 0 })
-      const tmpAudio = await descargarAudio(ytUrl, dirTmp, (p) => aviso({ fase: 'descargando', mensaje: 'Descargando el audio…', progreso: p }))
+      aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: 0 })
+      const tmpAudio = await descargarAudio(ytUrl, dirTmp, (p) =>
+        aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: p })
+      )
 
       // 5. Renombrar el archivo con artista - título para que la biblioteca lo parsee
       const ext = extname(tmpAudio).toLowerCase()
@@ -224,7 +283,57 @@ export function registrarIpc(): void {
     }
   )
 
+  ipcMain.handle(
+    'proy:exportar-pack',
+    async (
+      e,
+      id: string,
+      edicion: unknown,
+      opciones: { formato: 'mp3' | 'wav' | 'flac'; baseNombre: string; variantes: string[]; etiquetas: Record<string, string> }
+    ) => {
+      const aj = leerAjustes()
+      let carpeta = aj.carpetaSalida
+      mkdirSync(carpeta, { recursive: true })
+      if (aj.preguntarDonde) {
+        const win = BrowserWindow.fromWebContents(e.sender)
+        const r = await dialog.showOpenDialog(win!, {
+          title: 'Carpeta para el paquete DJ',
+          defaultPath: carpeta,
+          properties: ['openDirectory', 'createDirectory']
+        })
+        if (r.canceled || !r.filePaths[0]) return { cancelado: true }
+        carpeta = r.filePaths[0]
+        try {
+          guardarAjustes({ carpetaSalida: carpeta })
+        } catch {
+          /* ignorar */
+        }
+      }
+      const res = await motorEditor().pedir(
+        'export_pack',
+        {
+          proyecto: proy.dirProyecto(id),
+          edicion,
+          carpeta,
+          base_nombre: limpio(opciones.baseNombre) || 'Alargo',
+          variantes: opciones.variantes,
+          formato: opciones.formato,
+          bits: aj.bits,
+          kbps: aj.kbps,
+          etiquetas: opciones.etiquetas,
+          portada: aj.portada
+        },
+        (p) => aTodas('export:progreso', p)
+      )
+      return { carpeta: res.carpeta, archivos: res.archivos }
+    }
+  )
+
   ipcMain.handle('sis:mostrar', (_e, ruta: string) => shell.showItemInFolder(ruta))
+  ipcMain.handle('sis:abrir-enlace', (_e, url: string) => {
+    if (typeof url === 'string' && url.startsWith('https://')) return shell.openExternal(url)
+    return undefined
+  })
   ipcMain.handle('sis:carpeta', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const r = await dialog.showOpenDialog(win!, { title: 'Carpeta de salida', properties: ['openDirectory', 'createDirectory'] })

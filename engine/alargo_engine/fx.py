@@ -1,10 +1,44 @@
-"""Efectos de DJ para la entrada y la salida del extended (todo sintetizado con numpy/scipy, sin archivos extra)."""
+"""Efectos de DJ para la entrada y la salida del extended (samples CC0 reales + DSP numpy/scipy)."""
 import copy
+from functools import lru_cache
+import os
 
 import numpy as np
+import soundfile as sf
 from scipy.signal import butter, fftconvolve, sosfilt
 
 from .common import SR
+
+_SAMPLES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
+
+
+@lru_cache(maxsize=16)
+def _sample(nombre):
+    """Carga un WAV incluido en `samples/` (44.1 kHz estéreo float32) o devuelve None si no existe."""
+    ruta = os.path.join(_SAMPLES_DIR, nombre)
+    if not os.path.exists(ruta):
+        return None
+    y, sr = sf.read(ruta, always_2d=True, dtype="float32")
+    if y.shape[1] == 1:
+        y = np.repeat(y, 2, axis=1)
+    y = np.ascontiguousarray(y[:, :2])
+    if sr != SR and len(y) > 4:
+        n_dst = max(4, int(round(len(y) * SR / sr)))
+        idx_src = np.arange(len(y), dtype=np.float64)
+        idx_dst = np.linspace(0, len(y) - 1, n_dst)
+        y = np.stack([np.interp(idx_dst, idx_src, y[:, c]) for c in range(2)], 1).astype(np.float32)
+    return y
+
+
+def _ajustar_duracion(x, n):
+    """Estira o comprime linealmente un fragmento estéreo hasta exactamente `n` muestras."""
+    if n <= 0 or len(x) == 0:
+        return np.zeros((max(0, n), 2), dtype=np.float32)
+    if len(x) == n:
+        return x.copy()
+    idx_src = np.arange(len(x), dtype=np.float64)
+    idx_dst = np.linspace(0, len(x) - 1, n)
+    return np.stack([np.interp(idx_dst, idx_src, x[:, c]) for c in range(2)], 1).astype(np.float32)
 
 # ----------------------------------------------------------------------------- ajustes por defecto
 FX_APAGADO = {
@@ -34,12 +68,12 @@ FX_APAGADO = {
         "silencio": {"on": False, "tiempos": 1},                               # silencio justo antes de entrar
         "freno": {"on": False, "tiempos": 1},                                  # freno de vinilo
         "tartamudeo": {"on": False, "tiempos": 1, "division": 0.25},           # beat repeat
-        "eco": {"on": False, "division": 0.75, "mezcla_db": -8},               # eco de lo último que suena, que cae sobre la acapela
+        "eco": {"on": False, "division": 0.75, "mezcla_db": -8, "ping_pong": True},  # eco estéreo ping-pong estilo Pioneer DJM
         "impacto": {"on": False, "nivel_db": -10},                             # golpe al entrar la acapela
         "caida_graves": {"on": False, "nivel_db": -8},                         # sub grave al entrar la acapela
     },
     "salida": {
-        "eco": {"on": False, "division": 0.75, "mezcla_db": -8},                 # eco en la última frase de la voz
+        "eco": {"on": False, "division": 0.75, "mezcla_db": -8, "ping_pong": True},  # eco estéreo en la última frase de la voz
         "reverb": {"on": False, "seg": 2.5, "mezcla": 0.25},                     # cola de reverb tras la acapela
         "filtro": {"on": False, "hasta_hz": 500, "compases": 2},                 # filtro que se cierra
         "bateria": {"on": False, "nivel_db": -6},                                # batería de fondo bajo la acapela
@@ -128,33 +162,59 @@ def _rng(semilla):
 
 
 def ruido_riser(n, rms, semilla=7):
-    """Ruido blanco estéreo con un filtro paso alto que sube y un volumen que crece hasta el final."""
+    """Barrido de ruido estéreo + shimmer real de platillo que crece en brillo y volumen hasta el final."""
+    if n <= 0:
+        return np.zeros((0, 2), dtype=np.float32)
     r = _rng(semilla)
     x = r.standard_normal((n, 2)).astype(np.float32)
-    x = barrido_filtro(x, 500, 9000, "hp")
-    env = (np.linspace(0, 1, n) ** 2.2)[:, None]
+    x = barrido_filtro(x, 450, 9500, "hp")
+    env = (np.linspace(0, 1, n) ** 2.1)[:, None]
     x = x * env
+    swell = _sample("cymb_swell.wav")
+    if swell is not None:
+        tex = _ajustar_duracion(swell, n)
+        tex = barrido_filtro(tex, 1800, 9000, "hp") if n > 4096 else tex
+        tex_env = (np.linspace(0.05, 1.0, n) ** 1.9)[:, None]
+        tex = tex * tex_env
+        t_rms = float(np.sqrt((tex ** 2).mean())) + 1e-9
+        x_rms = float(np.sqrt((x ** 2).mean())) + 1e-9
+        x = 0.6 * (x / x_rms) + 0.45 * (tex / t_rms)
     p = float(np.sqrt((x ** 2).mean())) + 1e-9
     return (x * (rms / p)).astype(np.float32)
 
 
 def impacto(pico, semilla=11):
-    """Golpe grave que cae de tono + chasquido de platillo (≈1,6 s)."""
-    n = int(1.6 * SR)
+    """Golpe club con bombo real de estudio + sub grave descendente + crash real (≈2,2 s)."""
+    n = int(2.2 * SR)
     t = np.arange(n) / SR
-    f = 38 + 62 * np.exp(-t / 0.10)
+    f = 38 + 64 * np.exp(-t / 0.10)
     fase = 2 * np.pi * np.cumsum(f) / SR
-    boom = np.sin(fase) * np.exp(-t / 0.32) * (1 - np.exp(-t / 0.002))
-    r = _rng(semilla)
-    ruido = r.standard_normal((n, 2))
-    ruido = barrido_filtro(ruido.astype(np.float32), 3500, 3500, "hp")
-    crash = ruido * np.exp(-t / 0.45)[:, None] * 0.28
-    x = boom[:, None] * 0.9 + crash
-    return (x / (np.abs(x).max() + 1e-9) * pico).astype(np.float32)
+    boom = np.sin(fase) * np.exp(-t / 0.34) * (1 - np.exp(-t / 0.002))
+    x = np.stack([boom, boom], 1) * 0.65
+
+    bdrum = _sample("bdrum.wav")
+    if bdrum is not None:
+        m = min(n, len(bdrum))
+        x[:m] += bdrum[:m] * 0.45
+
+    crash = _sample("crash.wav")
+    if crash is not None:
+        m = min(n, len(crash))
+        c = barrido_filtro(crash[:m], 220, 220, "hp") if m > 2048 else crash[:m]
+        x[:m] += c * 0.65
+    else:
+        r = _rng(semilla)
+        ruido = barrido_filtro(r.standard_normal((n, 2)).astype(np.float32), 3500, 3500, "hp")
+        x += ruido * np.exp(-t / 0.45)[:, None] * 0.28
+
+    fo = min(n, int(0.15 * SR))
+    x[-fo:] *= np.linspace(1, 0, fo)[:, None]
+    mx = float(np.abs(x).max()) + 1e-9
+    return (x / mx * pico).astype(np.float32)
 
 
 def redoble(n_total, T, tiempos, pico, semilla=3):
-    """Redoble de caja sintético: corcheas -> semicorcheas -> fusas, cada vez más fuerte. Termina justo al final."""
+    """Redoble de caja con samples reales (corcheas -> semicorcheas -> fusas) y apertura progresiva."""
     out = np.zeros((n_total, 2), dtype=np.float32)
     r = _rng(semilla)
     dur = tiempos * T
@@ -163,31 +223,63 @@ def redoble(n_total, T, tiempos, pico, semilla=3):
     while t < dur - 1e-6:
         frac = t / dur
         paso = T / 2 if frac < 0.5 else T / 4 if frac < 0.8 else T / 8
-        golpes.append((t, 0.25 + 0.75 * frac))
+        golpes.append((t, 0.25 + 0.75 * frac, frac))
         t += paso
-    for t, a in golpes:
+
+    sn_club = _sample("snare_club.wav")
+    sn_ac = _sample("snare_acustica.wav")
+    for k_idx, (t, a, frac) in enumerate(golpes):
         i = int(round(t * SR))
-        m = min(int(0.09 * SR), n_total - i)
-        if m <= 0:
-            continue
-        tt = np.arange(m) / SR
-        ruido = r.standard_normal((m, 2)).astype(np.float32)
-        ruido = barrido_filtro(ruido, 1500, 1500, "hp") if m > 2048 else ruido
-        hit = ruido * np.exp(-tt / 0.03)[:, None] + 0.6 * np.sin(2 * np.pi * 190 * tt)[:, None] * np.exp(-tt / 0.04)[:, None]
-        out[i:i + m] += (hit * a).astype(np.float32)
+        if sn_club is not None or sn_ac is not None:
+            m_ac = min(len(sn_ac) if sn_ac is not None else 0, n_total - i)
+            m_cl = min(len(sn_club) if sn_club is not None else 0, n_total - i)
+            m = max(m_ac, m_cl)
+            if m <= 0:
+                continue
+            hit = np.zeros((m, 2), dtype=np.float32)
+            if sn_club is not None and m_cl > 0:
+                hit[:m_cl] += sn_club[:m_cl] * 0.65
+            if sn_ac is not None and m_ac > 0:
+                hit[:m_ac] += sn_ac[:m_ac] * (0.42 + 0.22 * frac)
+            # sutil alternancia estéreo al acelerar para que el redoble abra
+            if frac > 0.45:
+                pan = (1.0, 0.84) if k_idx % 2 == 0 else (0.84, 1.0)
+                hit[:, 0] *= pan[0]
+                hit[:, 1] *= pan[1]
+            out[i:i + m] += (hit * a).astype(np.float32)
+        else:
+            m = min(int(0.09 * SR), n_total - i)
+            if m <= 0:
+                continue
+            tt = np.arange(m) / SR
+            ruido = r.standard_normal((m, 2)).astype(np.float32)
+            ruido = barrido_filtro(ruido, 1500, 1500, "hp") if m > 2048 else ruido
+            hit = ruido * np.exp(-tt / 0.03)[:, None] + 0.6 * np.sin(2 * np.pi * 190 * tt)[:, None] * np.exp(-tt / 0.04)[:, None]
+            out[i:i + m] += (hit * a).astype(np.float32)
     mx = np.abs(out).max()
     return out / mx * pico if mx > 0 else out
 
 
-def eco(x_envio, retardo_s, realim=0.5, cola_s=3.0):
-    """Eco con repeticiones cada vez más oscuras. Devuelve solo las repeticiones (longitud len+cola)."""
-    d = int(round(retardo_s * SR))
+def eco(x_envio, retardo_s, realim=0.5, cola_s=3.0, ping_pong=True):
+    """Eco estilo Pioneer DJM: limpia graves (<180 Hz), oscurece cada repetición y alterna L/R si ping_pong=True."""
+    if len(x_envio) == 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    sos_hp = butter(2, 180 / (SR / 2), btype="high", output="sos")
+    base = sosfilt(sos_hp, x_envio, axis=0)
+    if ping_pong and base.shape[1] == 2:
+        mono = base.mean(1, keepdims=True)
+        base = 0.65 * base + 0.35 * mono
+
+    d = max(1, int(round(retardo_s * SR)))
     n = len(x_envio) + int(cola_s * SR)
     wet = np.zeros((n, x_envio.shape[1]), dtype=np.float32)
     k, g, cut = 1, realim, 5000.0
     while g > 0.03 and k * d < n:
         sos = butter(1, min(cut, 0.45 * SR) / (SR / 2), output="sos")
-        rep = sosfilt(sos, x_envio, axis=0) * g
+        rep = sosfilt(sos, base, axis=0) * g
+        if ping_pong and rep.shape[1] == 2:
+            pan = np.array([1.0, 0.28], dtype=np.float32) if k % 2 == 1 else np.array([0.28, 1.0], dtype=np.float32)
+            rep = rep * pan[None, :]
         a = k * d
         m = min(len(rep), n - a)
         wet[a:a + m] += rep[:m].astype(np.float32)
@@ -198,14 +290,15 @@ def eco(x_envio, retardo_s, realim=0.5, cola_s=3.0):
 
 
 def reverb(x, rt60, mezcla, semilla=5):
-    """Reverb sintética (ruido con caída exponencial y agudos amortiguados). Devuelve x con la cola añadida."""
+    """Reverb estéreo estilo plate: limpia graves (<160 Hz), amortigua agudos y deja 20 ms de pre-delay."""
     n_ir = int(rt60 * SR)
     t = np.arange(n_ir) / SR
     r = _rng(semilla)
     ir = r.standard_normal((n_ir, 2)) * np.exp(-6.9 * t / rt60)[:, None]
-    ir[: int(0.012 * SR)] = 0
-    sos = butter(1, 5500 / (SR / 2), output="sos")
-    ir = sosfilt(sos, ir, axis=0)
+    ir[: int(0.020 * SR)] = 0
+    sos_lp = butter(1, 4800 / (SR / 2), output="sos")
+    sos_hp = butter(1, 160 / (SR / 2), btype="high", output="sos")
+    ir = sosfilt(sos_lp, sosfilt(sos_hp, ir, axis=0), axis=0)
     ir /= np.sqrt((ir ** 2).sum(0, keepdims=True)) + 1e-9
     n = len(x) + n_ir - 1
     wet = np.stack([fftconvolve(x[:, c], ir[:, c]) for c in range(2)], 1)[:n].astype(np.float32)
@@ -230,7 +323,21 @@ def puerta_ritmica(x, T, division, rampa_ms=4):
 
 # ----------------------------------------------------------------------------- efectos nuevos
 def platillo_invertido(n, pico, semilla=21):
-    """Platillo (ruido agudo) al revés: crece hasta el final y se corta en el golpe."""
+    """Platillo real invertido (reverse crash): crece hasta el golpe final sin clics."""
+    if n <= 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    crash = _sample("crash.wav")
+    if crash is not None:
+        # quitar los primeros 25 ms de golpe de baqueta para que termine suave en el drop
+        rec = crash[int(0.025 * SR):][::-1].copy()
+        x = _ajustar_duracion(rec, n)
+        x = barrido_filtro(x, 600, 600, "hp") if n > 4096 else x
+        curve = (0.12 + 0.88 * (np.linspace(0, 1, n) ** 2.2))[:, None]
+        x = x * curve
+        fi = min(n // 4, int(0.005 * SR))
+        if fi > 2:
+            x[-fi:] *= np.linspace(1, 0, fi)[:, None]
+        return (x / (np.abs(x).max() + 1e-9) * pico).astype(np.float32)
     r = _rng(semilla)
     t = np.arange(n) / SR
     x = r.standard_normal((n, 2)).astype(np.float32)
@@ -295,11 +402,19 @@ def bombeo(x, T, profundidad):
 
 def bombo_extra(n, T, pico):
     out = np.zeros((n, 2), dtype=np.float32)
-    m = int(0.2 * SR)
-    t = np.arange(m) / SR
-    f = 48 + 90 * np.exp(-t / 0.035)
-    k = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.09) * (1 - np.exp(-t / 0.002))
-    k = (np.stack([k, k], 1) * pico).astype(np.float32)
+    kick_real = _sample("kick_club.wav")
+    if kick_real is not None:
+        m = min(len(kick_real), int(0.25 * SR))
+        k = (kick_real[:m] * pico).astype(np.float32)
+        fo = min(m, int(0.02 * SR))
+        if fo > 2:
+            k[-fo:] *= np.linspace(1, 0, fo)[:, None]
+    else:
+        m = int(0.2 * SR)
+        t = np.arange(m) / SR
+        f = 48 + 90 * np.exp(-t / 0.035)
+        k = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.09) * (1 - np.exp(-t / 0.002))
+        k = (np.stack([k, k], 1) * pico).astype(np.float32)
     i = 0.0
     while int(i * SR) < n:
         a = int(i * SR)

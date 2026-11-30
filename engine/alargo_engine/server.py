@@ -62,6 +62,30 @@ def cmd_open(a, prog):
 
         pic["bandas"] = picos_bandas(S["original"], 100)
         project.escribir_json(project.ruta(proj, "picos.json"), pic)
+    if an is not None and not an.get("camelot"):
+        from .dsp import detectar_tonalidad
+
+        k_mus, cam = detectar_tonalidad(S["other"] + S["bass"])
+        if cam:
+            an["key"], an["camelot"] = k_mus, cam
+            project.escribir_json(project.ruta(proj, "analisis.json"), an)
+            meta = project.leer_json(project.ruta(proj, "proyecto.json")) or {}
+            meta["key"], meta["camelot"] = k_mus, cam
+            project.escribir_json(project.ruta(proj, "proyecto.json"), meta)
+    if an is not None and "quick_hitter" not in an:
+        from .dsp import rasgos_voz, similitud, sugerir_quick_hitter
+
+        g = an["grid"]
+        t0, t4 = g["t0"], 4 * g["T"]
+        j0 = an["j0"]
+        d_s = (sug or {}).get("intro", {}).get("start_s")
+        c_s = (sug or {}).get("acapela", {}).get("start_s")
+        d_bar = int(round((d_s - t0) / t4)) - j0 if d_s is not None else 0
+        c_bar = int(round((c_s - t0) / t4)) - j0 if c_s is not None else None
+        sm = similitud(rasgos_voz(S["voz"], g["T"], t0, j0, an["n_bar"]), an["n_bar"])
+        ff = (an.get("fase") or {}).get("final", 0)
+        an["quick_hitter"] = sugerir_quick_hitter(sm, g, j0, an["n_bar"], max(0, d_bar), c_bar, np.asarray(an["activo"]), ff)
+        project.escribir_json(project.ruta(proj, "analisis.json"), an)
     return dict(analisis=an, edicion=normalizar_edicion(ed) if ed else None, fx_presets=PRESETS,
                 sugerencia=normalizar_edicion(sug) if sug else None,
                 picos=pic,
@@ -76,52 +100,130 @@ def _montar(a):
     out, info = render(S, an, ed)
     pico = float(np.abs(S["original"]).max())
     out = masterizar(out, pico, bool((ed.get("master") or {}).get("limiter", True)))
+    if isinstance(info.get("niveles"), dict):
+        info["niveles"]["pico_db"] = round(float(20 * np.log10(max(float(np.abs(out).max()), 1e-6))), 1)
     return out, info, an, pico
 
 
 def cmd_render(a, prog):
     """Prepara la previsualización: un WAV de 16 bits en `salida` y los picos del resultado."""
-    from .dsp import picos
-    from .render import guardar_wav
+    from .dsp import detectar_silencios, picos
+    from .render import guardar_wav, vu_estereo
 
     out, info, an, pico = _montar(a)
     destino = a["salida"]
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     guardar_wav(destino, out, 16)
-    from .dsp import detectar_silencios
-
     info["picos"] = picos(out, 100, max(pico, 1e-6))
+    info["vu"] = vu_estereo(out, 25)
     info["silencios"] = detectar_silencios(out)
     info["archivo"] = destino
     return info
 
 
-def cmd_export(a, prog):
+def _escribir_salida(out, an, a, destino, titulo_sufijo=None, portada_modo=None):
     from .render import exportar
 
-    prog.etapa("Creando el archivo", 0.0, 1.0)
-    out, info, an, pico = _montar(a)
-    prog.set(0.5)
     et = dict(a.get("etiquetas") or {})
-    et["TBPM" if a.get("formato", "mp3") == "mp3" else "BPM"] = str(int(round(an["bpm"])))
+    if titulo_sufijo is not None:
+        base_tit = et.get("title") or an.get("titulo") or ""
+        et["title"] = f"{base_tit} ({titulo_sufijo})" if base_tit else titulo_sufijo
+    fmt = a.get("formato", "mp3").lower()
+    et["TBPM" if fmt == "mp3" else "BPM"] = str(int(round(an["bpm"])))
+    if an.get("camelot"):
+        et["TKEY" if fmt == "mp3" else "INITIALKEY"] = str(an["camelot"])
+    if an.get("album"):
+        et["album"] = str(an["album"])
+    if an.get("genre"):
+        et["genre"] = str(an["genre"])
+    if an.get("date"):
+        et["date"] = str(an["date"])
     portada = None
-    modo = a.get("portada", "marca")
+    modo = portada_modo if portada_modo is not None else a.get("portada", "marca")
     original = project.ruta(a["proyecto"], "pistas", "portada.jpg")
     if modo != "ninguna" and os.path.exists(original):
         portada = original
         if modo == "marca":
             from . import portada as pt
 
-            portada = a["destino"] + ".portada.jpg"
+            portada = destino + ".portada.jpg"
             pt.con_marca(original, portada)
     try:
-        exportar(out, a["destino"], a.get("formato", "mp3"), et, int(a.get("bits", 16)), int(a.get("kbps", 320)), portada)
+        exportar(out, destino, fmt, et, int(a.get("bits", 16)), int(a.get("kbps", 320)), portada)
     finally:
         if portada and portada != original and os.path.exists(portada):
             os.remove(portada)
+
+
+def cmd_export(a, prog):
+    prog.etapa("Creando el archivo", 0.0, 1.0)
+    out, info, an, pico = _montar(a)
+    prog.set(0.5)
+    _escribir_salida(out, an, a, a["destino"])
     prog.set(1.0)
     info["archivo"] = a["destino"]
     return info
+
+
+def cmd_export_pack(a, prog):
+    """Exporta varias versiones de golpe (Extended, Quick Hitter, Instrumental, Acapela)."""
+    import copy
+    from .render import masterizar, render
+
+    prog.etapa("Exportando paquete DJ", 0.0, 1.0)
+    S, an = project.cargar(a["proyecto"])
+    ed = a.get("edicion") or project.leer_json(project.ruta(a["proyecto"], "edicion.json"))
+    pico = float(np.abs(S["original"]).max())
+    lim = bool((ed.get("master") or {}).get("limiter", True))
+    carpeta = a["carpeta"]
+    os.makedirs(carpeta, exist_ok=True)
+    fmt = a.get("formato", "mp3").lower()
+    base = a.get("base_nombre") or an.get("titulo") or "Alargo"
+    variantes = a.get("variantes") or ["extended", "quick_hitter", "acapela"]
+    archivos = []
+    n = max(1, len(variantes))
+    et_labels = {"extended": "Extended", "quick_hitter": "Quick Hitter", "instrumental": "Instrumental", "acapela": "Acapela"}
+    for idx, var in enumerate(variantes):
+        etiqueta = et_labels.get(var, var)
+        destino = os.path.join(carpeta, f"{base} ({etiqueta}).{fmt}")
+        k = 2
+        while os.path.exists(destino):
+            destino = os.path.join(carpeta, f"{base} ({etiqueta}) ({k}).{fmt}")
+            k += 1
+        if var == "extended":
+            audio_out, _ = render(S, an, ed)
+            audio_out = masterizar(audio_out, pico, lim)
+            pm = a.get("portada", "marca")
+        elif var == "quick_hitter":
+            ed_qh = copy.deepcopy(ed)
+            qh = an.get("quick_hitter")
+            t4 = 4 * an["grid"]["T"]
+            ini = qh["ini_s"] if qh else min(an["duracion_s"] - 10, ed_qh["song"]["start_s"] + 16 * t4)
+            if not ed_qh["acapela"]["enabled"] and not ed_qh.get("outro", {}).get("enabled"):
+                if ed_qh["acapela"]["start_s"] is not None:
+                    ed_qh["acapela"]["enabled"] = True
+                else:
+                    ed_qh.setdefault("outro", {})["enabled"] = True
+            fin = ed_qh["acapela"]["start_s"] if (ed_qh["acapela"]["enabled"] and ed_qh["acapela"]["start_s"] is not None) else an["duracion_s"]
+            cortes_cur = [c for c in (ed_qh.get("cortes") or []) if not (abs(c["ini_s"] - ini) < 0.6 and c["fin_s"] - c["ini_s"] > 4)]
+            if fin - ini > 4.0:
+                cortes_cur.append({"ini_s": ini, "fin_s": fin})
+            ed_qh["cortes"] = cortes_cur
+            audio_out, _ = render(S, an, ed_qh)
+            audio_out = masterizar(audio_out, pico, lim)
+            pm = a.get("portada", "marca")
+        elif var == "instrumental":
+            audio_out = masterizar(S["inst"].copy(), pico, lim)
+            pm = "igual" if a.get("portada", "marca") == "marca" else a.get("portada", "marca")
+        elif var == "acapela":
+            audio_out = masterizar(S["voz"].copy(), pico, lim)
+            pm = "igual" if a.get("portada", "marca") == "marca" else a.get("portada", "marca")
+        else:
+            continue
+        _escribir_salida(audio_out, an, a, destino, titulo_sufijo=etiqueta, portada_modo=pm)
+        archivos.append(destino)
+        prog.set((idx + 1) / n)
+    return dict(archivos=archivos, carpeta=carpeta)
 
 
 def cmd_picos_ventana(a, prog):
@@ -144,7 +246,7 @@ def cmd_close(a, prog):
 
 
 COMANDOS = dict(ping=cmd_ping, models_status=cmd_models_status, models_download=cmd_models_download, analyze=cmd_analyze,
-                open=cmd_open, picos_ventana=cmd_picos_ventana, render=cmd_render, export=cmd_export, close=cmd_close)
+                open=cmd_open, picos_ventana=cmd_picos_ventana, render=cmd_render, export=cmd_export, export_pack=cmd_export_pack, close=cmd_close)
 
 
 def atender(msg):

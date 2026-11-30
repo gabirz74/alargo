@@ -1,6 +1,6 @@
 # Alargo
 
-Crea versiones **extended** de tus canciones para mezclar: una intro instrumental con ritmo, la canción entera y un final con la **acapela** del último estribillo. Todo se hace en tu ordenador, con modelos de IA de código abierto, sin cuentas, sin límites y sin pagar nada.
+Crea versiones **extended** de tus canciones para mezclar: una intro instrumental con ritmo (o progresiva en 2 mitades), la canción entera (o versión corta *Quick Hitter*) y un final con **acapela** del último estribillo y/o **outro instrumental con ritmo**. Todo se hace en tu ordenador, con modelos de IA de código abierto, sin cuentas, sin límites y sin pagar nada.
 
 Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
 
@@ -13,20 +13,22 @@ Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
    - encuentra dónde entra cada frase cantada y qué estribillo se repite (el último será la acapela).
 3. Te propone un extended (la **sugerencia IA**, sin efectos aplicados por defecto) y lo **escuchas al momento**.
 4. Lo ajustas todo a tu gusto: arrastra marcadores en la línea de tiempo o usa los controles. Escucha cada empalme por separado.
-5. **Exportas** a MP3, WAV o FLAC, recordando la última carpeta usada, con etiquetas (título, artista y BPM) y la **portada** de la canción original (igual, con una franja «EXTENDED» o sin ella).
+5. **Exportas** a MP3, WAV o FLAC (o un **Paquete DJ** de golpe: *Extended + Quick Hitter + Instrumental + Acapela*), recordando tu carpeta, con etiquetas (título, artista, BPM, **Key Camelot**, álbum, género) y la **portada** de la canción original (igual, con una franja «EXTENDED» o sin ella).
 
 ## Qué puedes personalizar
 
 | Zona | Controles |
 | --- | --- |
-| Intro | activar/desactivar · sonido (instrumental completo, solo batería, batería y bajo) · duración (4–16 compases) · bucle de 1/2/4 compases · trozo que suena (arrastrable, elegido con el ratón o entre las melodías que más se repiten) · enlace corte o desvanecimiento · mezcla por capas (batería, bajo, melodía y voz de adelanto de partes distintas) · volumen automático o manual · entrada suave · compás extra automático |
-| Entrada de la canción | dónde retoma la canción (arrastrable) · ajuste fino de ±1 tiempo · entradas de voz detectadas |
-| Cortar partes | quita cualquier trozo de tu extended ya montado (intro, canción o acapela) marcándolo con el ratón en la pista de abajo, o los huecos sin sonido con un clic; con horas exactas editables |
-| Acapela final y transición | activar/desactivar · posición (arrastrable, de compás en compás) · estribillos detectados · duración (4/8/16/32 compases) · volumen · cuánto tarda en apagarse el instrumental · fundido final · efectos de transición antes de la acapela (estilos Sin efecto / Suave / Intenso / Épico o efectos añadidos a demanda) |
-| Línea de tiempo | rejilla de tiempos estilo DJ (primer tiempo de cada compás en rojo) · onda por voz o por frecuencias (graves, medios, agudos) · minimapa · zoom hasta el milisegundo · imán Auto / Compás / Tiempo / Libre (Alt = libre) · seguir el cursor opcional · pistas grandes · panel ocultable |
-| Efectos de DJ | sin efectos por defecto al analizar · estilos Suave / Intenso / Épico o añadir efectos a demanda en entrada, transición y salida |
-| Exportación y avanzado | formato (MP3, WAV, FLAC) · portada (con marca EXTENDED, igual o sin portada) · recuerda última carpeta · opciones avanzadas (afinado de rejilla, fundido en uniones y limitador suave) |
-| General | deshacer/rehacer · volver a la sugerencia IA (menú `···`) · zoom · previsualización fiel (lo que oyes es lo que exportas) |
+| Intro | activar/desactivar · sonido (instrumental completo, solo batería, batería y bajo) · **intro progresiva en 2 mitades** · duración (4–16 compases) · bucle de 1/2/4 compases · trozo que suena (arrastrable, elegido con el ratón o entre las melodías que más se repiten) · enlace corte o desvanecimiento · mezcla por capas (batería, bajo, melodía y voz de adelanto de partes distintas) · volumen automático o manual · entrada suave · compás extra automático |
+| Entrada de la canción | dónde retoma la canción (arrastrable) · ajuste fino de ±1 tiempo · entradas de voz detectadas · aviso automático de tempo variable |
+| Quick Hitter y cortar partes | **Versión corta (Quick Hitter)** en 1 clic (1.ª estrofa + 1.º estribillo directo al final) · quita cualquier trozo de tu extended marcándolo con el ratón o los huecos sin sonido con un clic; horas exactas editables |
+| Acapela final y transición | activar/desactivar · posición (arrastrable, de compás en compás) · estribillos detectados · duración (4/8/16/32 compases) · volumen · apagado del instrumental · fundido final · efectos de transición antes de la acapela |
+| Outro instrumental | compases limpios de ritmo al final (solo o tras la acapela) para cuadrar la mezcla siguiente · elección de pistas, bucle, trozo con el ratón y fundido |
+| Efectos de DJ | samples WAV reales (CC0) en impacto, redoble, platillo invertido, riser y bombo · eco estéreo **ping-pong** estilo Pioneer DJM · estilos Sin efecto / Suave / Intenso / Épico y **presets propios guardados** |
+| Línea de tiempo y niveles | rejilla de tiempos estilo DJ (primer tiempo en rojo) · onda por voz o por frecuencias · minimapa · zoom hasta el milisegundo · imán configurable · **medidor L/R en tiempo real y balance LUFS Intro vs. Canción** |
+| Biblioteca y Spotify | buscador por título, artista, BPM o Key Camelot · selector manual de versión YouTube en enlaces Spotify · **re-analizar en calidad Alta ↔ Rápida** sin borrar la canción |
+| Exportación y avanzado | **Paquete DJ** (Extended + Quick Hitter + Solo Instrumental + Solo Acapela de golpe) · MP3/WAV/FLAC con **Key Camelot**, BPM y portada · afinado de rejilla y limitador suave |
+| General | **Modo Rápido** (3 pasos) o **Estudio Pro** · multi-idioma **Español / English** · deshacer/rehacer · volver a sugerencia IA · aviso de nuevas versiones |
 
 ## Primer arranque y espacio en disco
 

@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { useTr } from './i18n'
 import { useStore } from './store'
 import type { Fuente } from './types'
 import { Ajuste, Btn, CampoTiempo, Chip, Deslizador, Fila, Interruptor, Segmentado, Seccion } from './ui'
 import type { Capa, Efectos } from './types'
-import { aBruto, barK, barNumber, barTime, fmt, T4 } from './util'
+import { aBruto, barK, barNumber, barTime, esQuickHitter, fmt, rangoQuickHitter, T4 } from './util'
 
 const sgn = (v: number, d = 1): string => (v > 0 ? '+' : '') + v.toFixed(d).replace('.', ',')
 
@@ -64,15 +65,16 @@ function CapaFila({ nombre, ayuda, capa, fuente, onChange }: { nombre: string; a
 }
 
 function Acciones({ onEscuchar, onRestablecer }: { onEscuchar?: () => void; onRestablecer: () => void }): JSX.Element {
+  const tr = useTr()
   return (
     <div className="mb-3 flex flex-wrap gap-2">
       {onEscuchar && (
-        <Btn tam="sm" icono="play" onClick={onEscuchar} titulo="Escucha el empalme afectado por esta sección">
-          Escuchar el empalme
+        <Btn tam="sm" icono="play" onClick={onEscuchar} titulo={tr('Escucha el empalme afectado por esta sección', 'Audition this transition')}>
+          {tr('Escuchar el empalme', 'Audition join')}
         </Btn>
       )}
-      <Btn tam="sm" variante="fantasma" icono="repetir" onClick={onRestablecer} titulo="Devuelve esta sección a lo que propuso la IA">
-        Restablecer
+      <Btn tam="sm" variante="fantasma" icono="repetir" onClick={onRestablecer} titulo={tr('Devuelve esta sección a lo que propuso la IA', 'Reset this section to AI defaults')}>
+        {tr('Restablecer', 'Reset')}
       </Btn>
     </div>
   )
@@ -81,6 +83,7 @@ function Acciones({ onEscuchar, onRestablecer }: { onEscuchar?: () => void; onRe
 type DefEfecto = { clave: string; titulo: string; ayuda: string; on: boolean; onToggle: (v: boolean) => void; controles?: JSX.Element }
 
 function ZonaFx({ efectos }: { efectos: DefEfecto[] }): JSX.Element {
+  const tr = useTr()
   const [abierto, setAbierto] = useState(false)
   const activos = efectos.filter((e) => e.on)
   const apagados = efectos.filter((e) => !e.on)
@@ -95,7 +98,7 @@ function ZonaFx({ efectos }: { efectos: DefEfecto[] }): JSX.Element {
         <div className="relative mt-2">
           <button type="button" onClick={() => setAbierto((v) => !v)} className="no-drag flex items-center gap-1.5 text-[12px] text-soft hover:text-ink">
             <span className="grid h-5 w-5 place-items-center rounded-full bg-sunken text-[14px] leading-none">+</span>
-            Añadir efecto
+            {tr('Añadir efecto', 'Add effect')}
           </button>
           {abierto && (
             <div className="absolute left-0 top-full z-40 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl" onMouseLeave={() => setAbierto(false)}>
@@ -125,22 +128,38 @@ export function Inspector(): JSX.Element | null {
   const seleccionando = useStore((s) => s.seleccionando)
   const setSeleccionando = useStore((s) => s.setSeleccionando)
   const elegirTrozo = useStore((s) => s.elegirTrozo)
+  const elegirTrozoOutro = useStore((s) => s.elegirTrozoOutro)
+  const alternarQuickHitter = useStore((s) => s.alternarQuickHitter)
   const moverEntrada = useStore((s) => s.moverEntrada)
   const anadirCorte = useStore((s) => s.anadirCorte)
   const quitarCorte = useStore((s) => s.quitarCorte)
   const escucharCorte = useStore((s) => s.escucharCorte)
   const guardarAjustes = useStore((s) => s.guardarAjustes)
+  const guardarPresetFx = useStore((s) => s.guardarPresetFx)
+  const borrarPresetFx = useStore((s) => s.borrarPresetFx)
+  const exportarPack = useStore((s) => s.exportarPack)
+  const exportando = useStore((s) => s.exportando)
+  const tr = useTr()
+  const [guardandoFx, setGuardandoFx] = useState(false)
+  const [nombreFx, setNombreFx] = useState('')
+  const [packVar, setPackVar] = useState<('extended' | 'quick_hitter' | 'instrumental' | 'acapela')[]>(['extended', 'quick_hitter', 'acapela'])
   if (!ab) return null
   const { edicion: e, analisis: an } = ab
   const T = an.grid.T
   const t4 = T4(an)
   const it = e.intro
   const ac = e.acapela
+  const ou = e.outro
 
   const setFx = (f: (x: Efectos) => void, clave?: string): void =>
     cambiar((x) => { f(x.fx); x.fx.preset = 'personalizado' }, clave)
   const fuenteIntro = e.intro.fuente_s ?? e.intro.start_s
   const kFuente = barK(an, fuenteIntro)
+  const fuenteOutro = ou.fuente_s ?? e.intro.fuente_s ?? e.intro.start_s
+  const kOutro = barK(an, fuenteOutro)
+  const qhActivo = esQuickHitter(e, an)
+  const qhRango = rangoQuickHitter(e, an)
+  const resumenCortes = [qhActivo ? 'Versión corta' : null, (e.cortes_salida ?? []).length ? `${(e.cortes_salida ?? []).length} cortes` : null].filter(Boolean).join(' · ') || 'Sin cortes'
   const setTr = (f: (x: Efectos['transicion']) => void, clave?: string): void =>
     cambiar((x) => { f(x.fx.transicion); x.fx.preset = 'personalizado' }, clave)
   const cercanas = an.entradas_voz.filter(([t, gap]) => t > e.song.start_s - 3 * t4 && t < e.song.start_s + 3 * t4 && gap >= 0.1).slice(0, 6)
@@ -149,18 +168,29 @@ export function Inspector(): JSX.Element | null {
   return (
     <div>
       {/* ——— INTRO ——— */}
-      <Seccion titulo="Intro" descripcion="Un tramo instrumental con ritmo antes de que entre la canción, para poder mezclarla. El bloque gris de la pista de arriba es el trozo que se usa." resumen={it.enabled ? `${it.bars} compases` : 'Apagada'} derecha={<Interruptor etiqueta="Intro" valor={it.enabled} onChange={(v) => cambiar((x) => void (x.intro.enabled = v))} />}>
+      <Seccion titulo="Intro" descripcion={tr('Un tramo instrumental con ritmo antes de que entre la canción, para poder mezclarla. El bloque gris de la pista de arriba es el trozo que se usa.', 'Beat-matched instrumental intro before vocals drop. The gray block above is the sampled bar range.')} resumen={it.enabled ? `${it.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta="Intro" valor={it.enabled} onChange={(v) => cambiar((x) => void (x.intro.enabled = v))} />}>
         {it.enabled && (
           <>
             <Acciones onEscuchar={() => escuchar('intro')} onRestablecer={() => restablecerSeccion('intro')} />
-            <Fila apilada etiqueta="Sonido" ayuda={e.intro.capas.on ? 'Ahora mandan las capas de «Qué suena en la intro».' : 'Qué se oye en la intro.'}>
-              <Segmentado<Fuente> valor={it.source} opciones={[{ v: 'inst', t: 'Completo', titulo: 'Todo el instrumental' }, { v: 'drums', t: 'Batería' }, { v: 'drums_bass', t: 'Bat. + bajo' }]} onChange={(v) => cambiar((x) => void (x.intro.source = v))} />
+            <Fila apilada etiqueta={tr('Sonido', 'Sound')} ayuda={e.intro.capas.on ? tr('Ahora mandan las capas de «Qué suena en la intro».', 'Overridden by stem layers below.') : tr('Qué se oye en la intro.', 'What stems play in the intro.')}>
+              <Segmentado<Fuente> valor={it.source} opciones={[{ v: 'inst', t: tr('Completo', 'Full'), titulo: tr('Todo el instrumental', 'All instrumental') }, { v: 'drums', t: tr('Batería', 'Drums') }, { v: 'drums_bass', t: tr('Bat. + bajo', 'Drums + bass') }]} onChange={(v) => cambiar((x) => void (x.intro.source = v))} />
             </Fila>
-            <Fila etiqueta="Duración" ayuda="En compases (4 tiempos cada uno).">
+            <Fila etiqueta={tr('Intro progresiva (en 2 mitades)', 'Progressive 2-half intro')} ayuda={tr('1.ª mitad más limpia y 2.ª mitad con el sonido elegido arriba.', 'Cleaner 1st half building into full intro sound on 2nd half.')}>
+              <Interruptor etiqueta={tr('Intro progresiva en 2 mitades', 'Progressive 2-half intro')} valor={!!it.progresiva?.on} onChange={(v) => cambiar((x) => {
+                x.intro.progresiva = { on: v, primera: x.intro.progresiva?.primera ?? 'drums' }
+                if (v && x.intro.source === 'drums') x.intro.source = 'inst'
+              })} />
+            </Fila>
+            {it.progresiva?.on && (
+              <Fila apilada etiqueta={tr('En la 1.ª mitad suena', '1st half plays')} ayuda={tr(`Compases 1–${Math.max(1, Math.floor(it.bars / 2))}: entra progresivo; en la 2.ª mitad (${it.bars - Math.floor(it.bars / 2)} restantes) rompe completo.`, `Bars 1–${Math.max(1, Math.floor(it.bars / 2))}: buildup; full mix on remaining ${it.bars - Math.floor(it.bars / 2)} bars.`)}>
+                <Segmentado<'drums' | 'drums_bass' | 'filtro'> valor={it.progresiva.primera} opciones={[{ v: 'drums', t: tr('Batería', 'Drums') }, { v: 'drums_bass', t: tr('Bat. + bajo', 'Drums + bass') }, { v: 'filtro', t: tr('Con filtro', 'Filtered') }]} onChange={(v) => cambiar((x) => void (x.intro.progresiva = { on: true, primera: v }))} />
+              </Fila>
+            )}
+            <Fila etiqueta={tr('Duración', 'Length')} ayuda={tr('En compases (4 tiempos cada uno).', 'In 4-beat bars.')}>
               <Segmentado valor={it.bars} opciones={[4, 8, 12, 16].map((n) => ({ v: n, t: String(n) }))} onChange={(v) => cambiar((x) => void (x.intro.bars = v))} />
             </Fila>
-            <Fila apilada etiqueta="Repetir en bucle" ayuda="Repite los primeros compases hasta llenar la intro.">
-              <Segmentado valor={it.loop_bars} opciones={[{ v: 0, t: 'No' }, { v: 1, t: '1' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => cambiar((x) => void (x.intro.loop_bars = v))} />
+            <Fila apilada etiqueta={tr('Repetir en bucle', 'Loop bars')} ayuda={tr('Repite los primeros compases hasta llenar la intro.', 'Repeat the first N bars across the intro.')}>
+              <Segmentado valor={it.loop_bars} opciones={[{ v: 0, t: tr('No', 'Off') }, { v: 1, t: '1' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => cambiar((x) => void (x.intro.loop_bars = v))} />
             </Fila>
             <div className="mt-3 border-t border-line pt-3">
               <Fila etiqueta="Igualar volumen" ayuda="Sube o baja la intro hasta sonar como la canción.">
@@ -232,8 +262,93 @@ export function Inspector(): JSX.Element | null {
         {!it.enabled && <p className="text-[12px] text-faint">Sin intro, el extended empieza donde retoma la canción.</p>}
       </Seccion>
 
+      {/* ——— EFECTOS DE ENTRADA ——— */}
+      <Seccion titulo={tr('Efectos de entrada', 'Intro DJ FX')} descripcion={tr('Efectos de DJ para que la intro sea más épica. Elige un estilo y ajusta lo que quieras.', 'Club transitions & risers for the intro. Pick a preset or customize below.')} resumen={{ ninguno: tr('Sin efectos', 'None'), personalizado: tr('Personalizados', 'Custom'), suave: tr('Suave', 'Soft'), intenso: tr('Intenso', 'Club'), epico: tr('Épico', 'Epic') }[e.fx.preset] ?? e.fx.preset}>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Btn tam="sm" icono="play" onClick={() => escuchar('intro')} titulo="Escucha la entrada (I)">Escuchar la entrada</Btn>
+          <Btn tam="sm" variante="fantasma" icono="repetir" onClick={() => restablecerSeccion('efectos')} titulo="Vuelve al estilo que propuso la IA">Restablecer</Btn>
+        </div>
+        <Fila apilada etiqueta={tr('Estilo', 'Style')} ayuda={tr('Un punto de partida; luego puedes tocar cada efecto.', 'Starting preset; tweak individual FX below.')}>
+          <Segmentado valor={e.fx.preset} opciones={[{ v: 'ninguno', t: tr('Sin efectos', 'None') }, { v: 'suave', t: tr('Suave', 'Soft') }, { v: 'intenso', t: tr('Intenso', 'Club') }, { v: 'epico', t: tr('Épico', 'Epic'), titulo: tr('Para reggaetón y música de club: mucha energía', 'High-energy club/reggaeton build') }]} onChange={(v) => fxPresets[v] && cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(fxPresets[v]))))} />
+        </Fila>
+        <div className="mt-2.5 border-t border-line pt-2.5">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-soft">{tr('Tus presets guardados', 'My saved presets')}</span>
+            {!guardandoFx && (
+              <button type="button" onClick={() => setGuardandoFx(true)} className="no-drag text-[12px] text-accent underline-offset-2 hover:underline">
+                + {tr('Guardar actual', 'Save current')}
+              </button>
+            )}
+          </div>
+          {guardandoFx && (
+            <div className="mb-2 flex gap-1.5">
+              <input
+                type="text"
+                value={nombreFx}
+                onChange={(ev) => setNombreFx(ev.target.value)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' && nombreFx.trim()) {
+                    void guardarPresetFx(nombreFx)
+                    setNombreFx('')
+                    setGuardandoFx(false)
+                  } else if (ev.key === 'Escape') setGuardandoFx(false)
+                }}
+                placeholder={tr('Ej. Mi intro Reggaetón', 'e.g. Club Tech House')}
+                className="no-drag h-8 min-w-0 flex-1 rounded-lg bg-sunken px-2.5 text-[12px] outline-none focus:ring-2 focus:ring-accent"
+              />
+              <Btn tam="sm" variante="primario" disabled={!nombreFx.trim()} onClick={() => { void guardarPresetFx(nombreFx); setNombreFx(''); setGuardandoFx(false) }}>
+                {tr('Guardar', 'Save')}
+              </Btn>
+              <Btn tam="sm" variante="fantasma" onClick={() => setGuardandoFx(false)}>{tr('Cancelar', 'Cancel')}</Btn>
+            </div>
+          )}
+          {(ajustes?.presetsFx?.length ?? 0) > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {ajustes!.presetsFx!.map((pr) => (
+                <span key={pr.id} className="inline-flex items-center rounded-lg bg-sunken text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(pr.fx))))}
+                    className="no-drag px-2.5 py-1 text-soft hover:text-ink"
+                  >
+                    ★ {pr.nombre}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={tr('Borrar preset', 'Delete preset')}
+                    onClick={() => void borrarPresetFx(pr.id)}
+                    className="no-drag pr-2 text-[11px] text-faint hover:text-danger"
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            !guardandoFx && <p className="text-[11px] text-faint">{tr('Guarda tu combinación favorita para usarla en cualquier tema.', 'Save your favorite FX chain to reuse on any track.')}</p>
+          )}
+        </div>
+        <div className="mt-3 text-[12px] font-semibold text-soft">Al entrar la canción</div>
+        <ZonaFx efectos={[
+          { clave: 'fx-filtro', titulo: 'Filtro que se abre', ayuda: 'La intro suena apagada, sin agudos, y se va abriendo hasta que entra la canción.', on: e.fx.intro.filtro.on, onToggle: (v) => setFx((f) => void (f.intro.filtro.on = v)), controles: <><Fila etiqueta="Tipo"><Segmentado valor={e.fx.intro.filtro.tipo} opciones={[{ v: 'lp', t: 'Tapado→claro' }, { v: 'hp', t: 'Fino→lleno' }]} onChange={(v) => setFx((f) => void (f.intro.filtro.tipo = v))} /></Fila><Deslizador etiqueta="Tarda en abrirse" valor={e.fx.intro.filtro.compases} min={1} max={8} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.filtro.compases = v), 'fx1')} /><Deslizador etiqueta="Empieza apagado en" valor={e.fx.intro.filtro.desde_hz} min={150} max={3000} paso={50} formato={(v) => `${v} Hz`} onChange={(v) => setFx((f) => void (f.intro.filtro.desde_hz = v), 'fx2')} /></> },
+          { clave: 'fx-riser', titulo: 'Subida de ruido', ayuda: 'Un barrido de ruido que crece justo antes de que empiece la frase cantada.', on: e.fx.intro.riser.on, onToggle: (v) => setFx((f) => void (f.intro.riser.on = v)), controles: <><Deslizador etiqueta="Dura" valor={e.fx.intro.riser.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.riser.compases = v), 'fx3')} /><Deslizador etiqueta="Volumen" valor={e.fx.intro.riser.nivel_db} min={-24} max={-4} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.riser.nivel_db = v), 'fx4')} /></> },
+          { clave: 'fx-impacto', titulo: 'Golpe de entrada', ayuda: 'Un golpe grave con platillo justo cuando empieza la frase cantada.', on: e.fx.intro.impacto.on, onToggle: (v) => setFx((f) => void (f.intro.impacto.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.impacto.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.impacto.nivel_db = v), 'fx5')} /> },
+          { clave: 'fx-corte', titulo: 'Silencio antes de la voz', ayuda: 'Un instante de silencio justo antes de entrar, para que el golpe pegue más.', on: e.fx.intro.corte.on, onToggle: (v) => setFx((f) => void (f.intro.corte.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.corte.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.corte.tiempos = v))} /></Fila> },
+          { clave: 'fx-redoble', titulo: 'Redoble de caja', ayuda: 'Una caja que va acelerando en el último compás de la intro.', on: e.fx.intro.redoble.on, onToggle: (v) => setFx((f) => void (f.intro.redoble.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.redoble.tiempos} opciones={[{ v: 2, t: '2' }, { v: 4, t: '4' }, { v: 8, t: '8 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.redoble.tiempos = v))} /></Fila><Deslizador etiqueta="Volumen" valor={e.fx.intro.redoble.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.redoble.nivel_db = v), 'fx6')} /></> },
+          { clave: 'fx-bateria', titulo: 'Más batería en la intro', ayuda: 'Sube la batería de la intro para darle más energía.', on: e.fx.intro.bateria.on, onToggle: (v) => setFx((f) => void (f.intro.bateria.on = v)), controles: <Deslizador etiqueta="Cantidad" valor={e.fx.intro.bateria.nivel_db} min={-9} max={6} paso={0.5} formato={(v) => `${v > 0 ? '+' : ''}${v} dB`} onChange={(v) => setFx((f) => void (f.intro.bateria.nivel_db = v), 'fx7')} /> },
+          { clave: 'fx-crescendo', titulo: 'Crescendo', ayuda: 'La intro va subiendo de volumen poco a poco hasta la entrada.', on: e.fx.intro.crescendo.on, onToggle: (v) => setFx((f) => void (f.intro.crescendo.on = v)), controles: <Deslizador etiqueta="Empieza en" valor={e.fx.intro.crescendo.desde_db} min={-30} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.crescendo.desde_db = v), 'fxc1')} /> },
+          { clave: 'fx-bombo', titulo: 'Bombo extra', ayuda: 'Un bombo en cada tiempo para dar pegada, estilo club y reggaetón.', on: e.fx.intro.bombo.on, onToggle: (v) => setFx((f) => void (f.intro.bombo.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.bombo.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.bombo.nivel_db = v), 'fxc2')} /> },
+          { clave: 'fx-bombeo', titulo: 'Bombeo', ayuda: 'El sonido «respira»: baja con cada bombo y vuelve a subir (sidechain).', on: e.fx.intro.bombeo.on, onToggle: (v) => setFx((f) => void (f.intro.bombeo.on = v)), controles: <Deslizador etiqueta="Profundidad" valor={Math.round(e.fx.intro.bombeo.profundidad * 100)} min={10} max={90} formato={(v) => `${v} %`} onChange={(v) => setFx((f) => void (f.intro.bombeo.profundidad = v / 100), 'fxc3')} /> },
+          { clave: 'fx-platillo', titulo: 'Platillo invertido', ayuda: 'Un platillo al revés que crece hasta el golpe de entrada.', on: e.fx.intro.platillo_inv.on, onToggle: (v) => setFx((f) => void (f.intro.platillo_inv.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.platillo_inv.tiempos} opciones={[{ v: 4, t: '4' }, { v: 8, t: '8' }, { v: 16, t: '16 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.platillo_inv.tiempos = v))} /></Fila><Deslizador etiqueta="Volumen" valor={e.fx.intro.platillo_inv.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.platillo_inv.nivel_db = v), 'fxc4')} /></> },
+          { clave: 'fx-sirena', titulo: 'Sirena que sube', ayuda: 'Un tono que sube y sube antes de entrar, como en los builds de club.', on: e.fx.intro.sirena.on, onToggle: (v) => setFx((f) => void (f.intro.sirena.on = v)), controles: <><Deslizador etiqueta="Dura" valor={e.fx.intro.sirena.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.sirena.compases = v), 'fxc5')} /><Deslizador etiqueta="Volumen" valor={e.fx.intro.sirena.nivel_db} min={-36} max={-8} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.sirena.nivel_db = v), 'fxc6')} /></> },
+          { clave: 'fx-tartamudeo', titulo: 'Tartamudeo', ayuda: 'Un trocito se repite una y otra vez justo antes de entrar (beat repeat).', on: e.fx.intro.tartamudeo.on, onToggle: (v) => setFx((f) => void (f.intro.tartamudeo.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.tartamudeo.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setFx((f) => void (f.intro.tartamudeo.tiempos = v))} /></Fila><Fila etiqueta="Trocito"><Segmentado valor={e.fx.intro.tartamudeo.division} opciones={[{ v: 0.5, t: '½' }, { v: 0.25, t: '¼' }, { v: 0.125, t: '⅛' }]} onChange={(v) => setFx((f) => void (f.intro.tartamudeo.division = v))} /></Fila></> },
+          { clave: 'fx-freno', titulo: 'Freno de vinilo', ayuda: 'La intro se frena y el tono cae justo antes de entrar.', on: e.fx.intro.freno.on, onToggle: (v) => setFx((f) => void (f.intro.freno.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.freno.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setFx((f) => void (f.intro.freno.tiempos = v))} /></Fila> },
+          { clave: 'fx-caida', titulo: 'Caída de graves', ayuda: 'Un sub grave largo que retumba justo después del golpe.', on: e.fx.intro.caida_graves.on, onToggle: (v) => setFx((f) => void (f.intro.caida_graves.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.caida_graves.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.caida_graves.nivel_db = v), 'fxc7')} /> },
+        ]} />
+      </Seccion>
+
       {/* ——— ENTRADA DE LA CANCIÓN ——— */}
-      <Seccion titulo="Entrada de la canción" descripcion="Dónde empieza a sonar la canción real después de la intro." resumen={fmt(e.song.start_s, true)}>
+      <Seccion titulo={tr('Entrada de la canción', 'Track drop point')} descripcion={tr('Dónde empieza a sonar la canción real después de la intro.', 'Where the full original track kicks in after the intro.')} resumen={fmt(e.song.start_s, true)}>
         <Acciones onEscuchar={() => escuchar('intro')} onRestablecer={() => restablecerSeccion('voz')} />
         <div>
           <div className="text-[13px] font-medium">Dónde entra</div>
@@ -255,59 +370,8 @@ export function Inspector(): JSX.Element | null {
         </div>
       </Seccion>
 
-      {/* ——— CORTAR PARTES ——— */}
-      <Seccion titulo="Cortar partes" resumen={(e.cortes_salida ?? []).length ? `${(e.cortes_salida ?? []).length} cortes` : 'Sin cortes'} descripcion="Quita cualquier trozo de tu extended ya montado y las dos partes se unen. Hazlo al final: los cortes se cuentan sobre el resultado.">
-        <div className="mb-3 flex flex-wrap gap-2">
-          <Btn tam="sm" variante={seleccionando === 'corte' ? 'primario' : 'suave'} onClick={() => setSeleccionando(seleccionando === 'corte' ? false : 'corte')} titulo="Arrastra sobre la pista «Tu extended» para marcar lo que quieres quitar">
-            {seleccionando === 'corte' ? 'Arrastra sobre «Tu extended»…' : 'Cortar con el ratón'}
-          </Btn>
-          {(e.cortes_salida ?? []).length > 0 && <Btn tam="sm" variante="fantasma" onClick={() => cambiar((x) => void (x.cortes_salida = []))}>Quitar todos los cortes</Btn>}
-        </div>
-        {(e.cortes_salida ?? []).length === 0 ? (
-          <p className="text-[12px] leading-snug text-faint">Todavía no has cortado nada. Marca un trozo con el ratón en la pista de abajo («Tu extended»); mantén Alt para marcarlo sin imán. También puedes pulsar la ✕ roja de un corte para deshacerlo.</p>
-        ) : (
-          <ul className="mb-3">
-            {(e.cortes_salida ?? []).map((c, i) => (
-              <li key={i} className="border-t border-line py-2 text-[13px] first:border-0">
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="text-soft">Corte {i + 1} · <span className="num">{(c.fin_s - c.ini_s).toFixed(3).replace('.', ',')} s</span></span>
-                  <span className="flex gap-1">
-                    <Btn tam="sm" icono="play" titulo="Escuchar cómo queda el empalme" onClick={() => escucharCorte(i)}>Oír</Btn>
-                    <Btn tam="sm" variante="fantasma" onClick={() => quitarCorte(i)}>Quitar corte</Btn>
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CampoTiempo etiqueta="Inicio del corte" valor={c.ini_s} onChange={(t) => cambiar((x) => void (x.cortes_salida[i].ini_s = t), 'corte-i' + i)} />
-                  <span className="text-faint">→</span>
-                  <CampoTiempo etiqueta="Fin del corte" valor={c.fin_s} onChange={(t) => cambiar((x) => void (x.cortes_salida[i].fin_s = t), 'corte-f' + i)} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {(info?.silencios?.length ?? 0) > 0 && (
-          <div className="border-t border-line pt-3">
-            <div className="text-[13px] font-medium">Huecos sin sonido en tu extended</div>
-            <p className="mb-2 text-[12px] leading-snug text-faint">Pausas de más de un cuarto de segundo. Pulsa una para quitarla.</p>
-            <div className="flex flex-wrap gap-1.5">
-              {info!.silencios!.map((h) => (
-                <Chip key={h.ini_s} titulo="Quitar este hueco" onClick={() => anadirCorte(aBruto(h.ini_s, e.cortes_salida ?? []), aBruto(h.fin_s, e.cortes_salida ?? []))}>
-                  {fmt(h.ini_s, true)} · {(h.fin_s - h.ini_s).toFixed(1).replace('.', ',')} s ✂
-                </Chip>
-              ))}
-            </div>
-          </div>
-        )}
-        {(e.cortes ?? []).length > 0 && (
-          <div className="mt-3 border-t border-line pt-3 text-[12px] text-faint">
-            Tienes {(e.cortes ?? []).length} corte(s) hechos sobre la canción original con una versión anterior.{' '}
-            <button type="button" className="underline underline-offset-2" onClick={() => cambiar((x) => void (x.cortes = []))}>Quitarlos</button>
-          </div>
-        )}
-      </Seccion>
-
       {/* ——— ACAPELA FINAL ——— */}
-      <Seccion titulo="Acapela final" descripcion="El final de tu extended: solo la voz de un estribillo, sin instrumental. El bloque azul de la pista de arriba es el trozo que se usa." resumen={ac.enabled ? `${ac.bars} compases` : 'Apagada'} derecha={<Interruptor etiqueta="Acapela final" valor={ac.enabled} onChange={(v) => cambiar((x) => {
+      <Seccion titulo={tr('Acapela final', 'Final acapella')} descripcion={tr('El final de tu extended: solo la voz de un estribillo, sin instrumental. El bloque azul de la pista de arriba es el trozo que se usa.', 'Isolated chorus vocal ending for live mixing. The blue block above selects the bar range.')} resumen={ac.enabled ? `${ac.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta={tr('Acapela final', 'Final acapella')} valor={ac.enabled} onChange={(v) => cambiar((x) => {
         x.acapela.enabled = v
         if (v && x.acapela.start_s === null) x.acapela.start_s = ab.sugerencia.acapela.start_s ?? an.alternativas.acapela[0]?.start_s ?? null
       })} />}>
@@ -356,7 +420,7 @@ export function Inspector(): JSX.Element | null {
                 { clave: 'tr-silencio', titulo: 'Silencio antes de entrar', ayuda: 'La canción se calla un instante para que la acapela entre con más fuerza.', on: e.fx.transicion.silencio.on, onToggle: (v) => setTr((f) => void (f.silencio.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.transicion.silencio.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2 tiempos' }]} onChange={(v) => setTr((f) => void (f.silencio.tiempos = v))} /></Fila> },
                 { clave: 'tr-freno', titulo: 'Freno de vinilo', ayuda: 'La canción se frena y el tono cae justo antes de entrar.', on: e.fx.transicion.freno.on, onToggle: (v) => setTr((f) => void (f.freno.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.transicion.freno.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setTr((f) => void (f.freno.tiempos = v))} /></Fila> },
                 { clave: 'tr-tartamudeo', titulo: 'Tartamudeo', ayuda: 'Un trocito de la canción se repite justo antes de entrar la acapela.', on: e.fx.transicion.tartamudeo.on, onToggle: (v) => setTr((f) => void (f.tartamudeo.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.transicion.tartamudeo.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setTr((f) => void (f.tartamudeo.tiempos = v))} /></Fila><Fila etiqueta="Trocito"><Segmentado valor={e.fx.transicion.tartamudeo.division} opciones={[{ v: 0.5, t: '½' }, { v: 0.25, t: '¼' }, { v: 0.125, t: '⅛' }]} onChange={(v) => setTr((f) => void (f.tartamudeo.division = v))} /></Fila></> },
-                { clave: 'tr-eco', titulo: 'Eco de la canción', ayuda: 'Lo último que suena se repite como un eco y cae sobre la entrada de la acapela.', on: e.fx.transicion.eco.on, onToggle: (v) => setTr((f) => void (f.eco.on = v)), controles: <><Fila etiqueta="Velocidad"><Segmentado valor={e.fx.transicion.eco.division} opciones={[{ v: 0.5, t: 'Rápido' }, { v: 0.75, t: 'Medio' }, { v: 1, t: 'Lento' }]} onChange={(v) => setTr((f) => void (f.eco.division = v))} /></Fila><Deslizador etiqueta="Volumen del eco" valor={e.fx.transicion.eco.mezcla_db} min={-18} max={0} formato={(v) => `${v} dB`} onChange={(v) => setTr((f) => void (f.eco.mezcla_db = v), 'tr9')} /></> },
+                { clave: 'tr-eco', titulo: 'Eco de la canción', ayuda: 'Lo último que suena se repite como un eco y cae sobre la entrada de la acapela.', on: e.fx.transicion.eco.on, onToggle: (v) => setTr((f) => void (f.eco.on = v)), controles: <><Fila etiqueta="Velocidad"><Segmentado valor={e.fx.transicion.eco.division} opciones={[{ v: 0.5, t: 'Rápido' }, { v: 0.75, t: 'Medio' }, { v: 1, t: 'Lento' }]} onChange={(v) => setTr((f) => void (f.eco.division = v))} /></Fila><Fila etiqueta="Estéreo ping-pong" ayuda="Alterna izquierda/derecha estilo mesa Pioneer."><Interruptor etiqueta="Estéreo ping-pong en eco de transición" valor={e.fx.transicion.eco.ping_pong ?? true} onChange={(v) => setTr((f) => void (f.eco.ping_pong = v))} /></Fila><Deslizador etiqueta="Volumen del eco" valor={e.fx.transicion.eco.mezcla_db} min={-18} max={0} formato={(v) => `${v} dB`} onChange={(v) => setTr((f) => void (f.eco.mezcla_db = v), 'tr9')} /></> },
                 { clave: 'tr-impacto', titulo: 'Golpe al entrar', ayuda: 'Un golpe grave con platillo justo cuando empieza la acapela.', on: e.fx.transicion.impacto.on, onToggle: (v) => setTr((f) => void (f.impacto.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.transicion.impacto.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setTr((f) => void (f.impacto.nivel_db = v), 'tr10')} /> },
                 { clave: 'tr-graves', titulo: 'Caída de graves', ayuda: 'Un sub grave largo que retumba al entrar la acapela.', on: e.fx.transicion.caida_graves.on, onToggle: (v) => setTr((f) => void (f.caida_graves.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.transicion.caida_graves.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setTr((f) => void (f.caida_graves.nivel_db = v), 'tr11')} /> },
               ]} />
@@ -370,41 +434,13 @@ export function Inspector(): JSX.Element | null {
         )}
       </Seccion>
 
-      {/* ——— EFECTOS DE ENTRADA ——— */}
-      <Seccion titulo="Efectos de entrada" descripcion="Efectos de DJ para que la intro sea más épica. Elige un estilo y ajusta lo que quieras." resumen={{ ninguno: 'Sin efectos', personalizado: 'Personalizados', suave: 'Suave', intenso: 'Intenso', epico: 'Épico' }[e.fx.preset] ?? e.fx.preset}>
-        <div className="mb-3 flex flex-wrap gap-2">
-          <Btn tam="sm" icono="play" onClick={() => escuchar('intro')} titulo="Escucha la entrada (I)">Escuchar la entrada</Btn>
-          <Btn tam="sm" variante="fantasma" icono="repetir" onClick={() => restablecerSeccion('efectos')} titulo="Vuelve al estilo que propuso la IA">Restablecer</Btn>
-        </div>
-        <Fila apilada etiqueta="Estilo" ayuda="Un punto de partida; luego puedes tocar cada efecto.">
-          <Segmentado valor={e.fx.preset} opciones={[{ v: 'ninguno', t: 'Sin efectos' }, { v: 'suave', t: 'Suave' }, { v: 'intenso', t: 'Intenso' }, { v: 'epico', t: 'Épico', titulo: 'Para reggaetón y música de club: mucha energía' }]} onChange={(v) => fxPresets[v] && cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(fxPresets[v]))))} />
-        </Fila>
-        <div className="mt-3 text-[12px] font-semibold text-soft">Al entrar la canción</div>
-        <ZonaFx efectos={[
-          { clave: 'fx-filtro', titulo: 'Filtro que se abre', ayuda: 'La intro suena apagada, sin agudos, y se va abriendo hasta que entra la canción.', on: e.fx.intro.filtro.on, onToggle: (v) => setFx((f) => void (f.intro.filtro.on = v)), controles: <><Fila etiqueta="Tipo"><Segmentado valor={e.fx.intro.filtro.tipo} opciones={[{ v: 'lp', t: 'Tapado→claro' }, { v: 'hp', t: 'Fino→lleno' }]} onChange={(v) => setFx((f) => void (f.intro.filtro.tipo = v))} /></Fila><Deslizador etiqueta="Tarda en abrirse" valor={e.fx.intro.filtro.compases} min={1} max={8} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.filtro.compases = v), 'fx1')} /><Deslizador etiqueta="Empieza apagado en" valor={e.fx.intro.filtro.desde_hz} min={150} max={3000} paso={50} formato={(v) => `${v} Hz`} onChange={(v) => setFx((f) => void (f.intro.filtro.desde_hz = v), 'fx2')} /></> },
-          { clave: 'fx-riser', titulo: 'Subida de ruido', ayuda: 'Un barrido de ruido que crece justo antes de que empiece la frase cantada.', on: e.fx.intro.riser.on, onToggle: (v) => setFx((f) => void (f.intro.riser.on = v)), controles: <><Deslizador etiqueta="Dura" valor={e.fx.intro.riser.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.riser.compases = v), 'fx3')} /><Deslizador etiqueta="Volumen" valor={e.fx.intro.riser.nivel_db} min={-24} max={-4} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.riser.nivel_db = v), 'fx4')} /></> },
-          { clave: 'fx-impacto', titulo: 'Golpe de entrada', ayuda: 'Un golpe grave con platillo justo cuando empieza la frase cantada.', on: e.fx.intro.impacto.on, onToggle: (v) => setFx((f) => void (f.intro.impacto.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.impacto.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.impacto.nivel_db = v), 'fx5')} /> },
-          { clave: 'fx-corte', titulo: 'Silencio antes de la voz', ayuda: 'Un instante de silencio justo antes de entrar, para que el golpe pegue más.', on: e.fx.intro.corte.on, onToggle: (v) => setFx((f) => void (f.intro.corte.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.corte.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.corte.tiempos = v))} /></Fila> },
-          { clave: 'fx-redoble', titulo: 'Redoble de caja', ayuda: 'Una caja que va acelerando en el último compás de la intro.', on: e.fx.intro.redoble.on, onToggle: (v) => setFx((f) => void (f.intro.redoble.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.redoble.tiempos} opciones={[{ v: 2, t: '2' }, { v: 4, t: '4' }, { v: 8, t: '8 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.redoble.tiempos = v))} /></Fila><Deslizador etiqueta="Volumen" valor={e.fx.intro.redoble.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.redoble.nivel_db = v), 'fx6')} /></> },
-          { clave: 'fx-bateria', titulo: 'Más batería en la intro', ayuda: 'Sube la batería de la intro para darle más energía.', on: e.fx.intro.bateria.on, onToggle: (v) => setFx((f) => void (f.intro.bateria.on = v)), controles: <Deslizador etiqueta="Cantidad" valor={e.fx.intro.bateria.nivel_db} min={-9} max={6} paso={0.5} formato={(v) => `${v > 0 ? '+' : ''}${v} dB`} onChange={(v) => setFx((f) => void (f.intro.bateria.nivel_db = v), 'fx7')} /> },
-          { clave: 'fx-crescendo', titulo: 'Crescendo', ayuda: 'La intro va subiendo de volumen poco a poco hasta la entrada.', on: e.fx.intro.crescendo.on, onToggle: (v) => setFx((f) => void (f.intro.crescendo.on = v)), controles: <Deslizador etiqueta="Empieza en" valor={e.fx.intro.crescendo.desde_db} min={-30} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.crescendo.desde_db = v), 'fxc1')} /> },
-          { clave: 'fx-bombo', titulo: 'Bombo extra', ayuda: 'Un bombo en cada tiempo para dar pegada, estilo club y reggaetón.', on: e.fx.intro.bombo.on, onToggle: (v) => setFx((f) => void (f.intro.bombo.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.bombo.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.bombo.nivel_db = v), 'fxc2')} /> },
-          { clave: 'fx-bombeo', titulo: 'Bombeo', ayuda: 'El sonido «respira»: baja con cada bombo y vuelve a subir (sidechain).', on: e.fx.intro.bombeo.on, onToggle: (v) => setFx((f) => void (f.intro.bombeo.on = v)), controles: <Deslizador etiqueta="Profundidad" valor={Math.round(e.fx.intro.bombeo.profundidad * 100)} min={10} max={90} formato={(v) => `${v} %`} onChange={(v) => setFx((f) => void (f.intro.bombeo.profundidad = v / 100), 'fxc3')} /> },
-          { clave: 'fx-platillo', titulo: 'Platillo invertido', ayuda: 'Un platillo al revés que crece hasta el golpe de entrada.', on: e.fx.intro.platillo_inv.on, onToggle: (v) => setFx((f) => void (f.intro.platillo_inv.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.platillo_inv.tiempos} opciones={[{ v: 4, t: '4' }, { v: 8, t: '8' }, { v: 16, t: '16 tiempos' }]} onChange={(v) => setFx((f) => void (f.intro.platillo_inv.tiempos = v))} /></Fila><Deslizador etiqueta="Volumen" valor={e.fx.intro.platillo_inv.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.platillo_inv.nivel_db = v), 'fxc4')} /></> },
-          { clave: 'fx-sirena', titulo: 'Sirena que sube', ayuda: 'Un tono que sube y sube antes de entrar, como en los builds de club.', on: e.fx.intro.sirena.on, onToggle: (v) => setFx((f) => void (f.intro.sirena.on = v)), controles: <><Deslizador etiqueta="Dura" valor={e.fx.intro.sirena.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.intro.sirena.compases = v), 'fxc5')} /><Deslizador etiqueta="Volumen" valor={e.fx.intro.sirena.nivel_db} min={-36} max={-8} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.sirena.nivel_db = v), 'fxc6')} /></> },
-          { clave: 'fx-tartamudeo', titulo: 'Tartamudeo', ayuda: 'Un trocito se repite una y otra vez justo antes de entrar (beat repeat).', on: e.fx.intro.tartamudeo.on, onToggle: (v) => setFx((f) => void (f.intro.tartamudeo.on = v)), controles: <><Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.tartamudeo.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setFx((f) => void (f.intro.tartamudeo.tiempos = v))} /></Fila><Fila etiqueta="Trocito"><Segmentado valor={e.fx.intro.tartamudeo.division} opciones={[{ v: 0.5, t: '½' }, { v: 0.25, t: '¼' }, { v: 0.125, t: '⅛' }]} onChange={(v) => setFx((f) => void (f.intro.tartamudeo.division = v))} /></Fila></> },
-          { clave: 'fx-freno', titulo: 'Freno de vinilo', ayuda: 'La intro se frena y el tono cae justo antes de entrar.', on: e.fx.intro.freno.on, onToggle: (v) => setFx((f) => void (f.intro.freno.on = v)), controles: <Fila etiqueta="Dura"><Segmentado valor={e.fx.intro.freno.tiempos} opciones={[{ v: 1, t: '1 tiempo' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => setFx((f) => void (f.intro.freno.tiempos = v))} /></Fila> },
-          { clave: 'fx-caida', titulo: 'Caída de graves', ayuda: 'Un sub grave largo que retumba justo después del golpe.', on: e.fx.intro.caida_graves.on, onToggle: (v) => setFx((f) => void (f.intro.caida_graves.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.intro.caida_graves.nivel_db} min={-24} max={-3} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.intro.caida_graves.nivel_db = v), 'fxc7')} /> },
-        ]} />
-      </Seccion>
-
       {/* ——— EFECTOS DE SALIDA ——— */}
-      <Seccion titulo="Efectos de salida" descripcion="Para el final de tu extended. Necesitan la acapela final activada." resumen={[e.fx.salida.eco.on, e.fx.salida.reverb.on, e.fx.salida.filtro.on, e.fx.salida.bateria.on, e.fx.salida.corte_ritmico.on, e.fx.salida.freno.on, e.fx.salida.impacto_final.on].filter(Boolean).length + ' activos'}>
+      <Seccion titulo={tr('Efectos de salida', 'Outro / Tail FX')} descripcion={tr('Para el final de tu extended. Necesitan la acapela final activada.', 'Effects on the ending acapella tail (require Final Acapella active).')} resumen={[e.fx.salida.eco.on, e.fx.salida.reverb.on, e.fx.salida.filtro.on, e.fx.salida.bateria.on, e.fx.salida.corte_ritmico.on, e.fx.salida.freno.on, e.fx.salida.impacto_final.on].filter(Boolean).length + tr(' activos', ' active')}>
         <div className="mb-2 flex gap-2">
           <Btn tam="sm" icono="play" onClick={() => escuchar('fin')} titulo="Escucha el final (F)">Escuchar el final</Btn>
         </div>
         <ZonaFx efectos={[
-          { clave: 'sa-eco', titulo: 'Eco en la voz', ayuda: 'La última frase se repite y se va apagando como un eco.', on: e.fx.salida.eco.on, onToggle: (v) => setFx((f) => void (f.salida.eco.on = v)), controles: <><Fila etiqueta="Velocidad"><Segmentado valor={e.fx.salida.eco.division} opciones={[{ v: 0.5, t: 'Rápido' }, { v: 0.75, t: 'Medio' }, { v: 1, t: 'Lento' }]} onChange={(v) => setFx((f) => void (f.salida.eco.division = v))} /></Fila><Deslizador etiqueta="Volumen del eco" valor={e.fx.salida.eco.mezcla_db} min={-18} max={0} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.salida.eco.mezcla_db = v), 'fx8')} /></> },
+          { clave: 'sa-eco', titulo: 'Eco en la voz', ayuda: 'La última frase se repite y se va apagando como un eco.', on: e.fx.salida.eco.on, onToggle: (v) => setFx((f) => void (f.salida.eco.on = v)), controles: <><Fila etiqueta="Velocidad"><Segmentado valor={e.fx.salida.eco.division} opciones={[{ v: 0.5, t: 'Rápido' }, { v: 0.75, t: 'Medio' }, { v: 1, t: 'Lento' }]} onChange={(v) => setFx((f) => void (f.salida.eco.division = v))} /></Fila><Fila etiqueta="Estéreo ping-pong" ayuda="Alterna izquierda/derecha estilo mesa Pioneer."><Interruptor etiqueta="Estéreo ping-pong en eco final" valor={e.fx.salida.eco.ping_pong ?? true} onChange={(v) => setFx((f) => void (f.salida.eco.ping_pong = v))} /></Fila><Deslizador etiqueta="Volumen del eco" valor={e.fx.salida.eco.mezcla_db} min={-18} max={0} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.salida.eco.mezcla_db = v), 'fx8')} /></> },
           { clave: 'sa-reverb', titulo: 'Reverb final', ayuda: 'La voz acaba en una cola de reverb que alarga el final.', on: e.fx.salida.reverb.on, onToggle: (v) => setFx((f) => void (f.salida.reverb.on = v)), controles: <><Deslizador etiqueta="Duración" valor={e.fx.salida.reverb.seg} min={1} max={6} paso={0.5} formato={(v) => `${String(v).replace('.', ',')} s`} onChange={(v) => setFx((f) => void (f.salida.reverb.seg = v), 'fx9')} /><Deslizador etiqueta="Cantidad" valor={Math.round(e.fx.salida.reverb.mezcla * 100)} min={5} max={70} formato={(v) => `${v} %`} onChange={(v) => setFx((f) => void (f.salida.reverb.mezcla = v / 100), 'fx10')} /></> },
           { clave: 'sa-filtro', titulo: 'Filtro que se cierra', ayuda: 'El final se va apagando, perdiendo agudos.', on: e.fx.salida.filtro.on, onToggle: (v) => setFx((f) => void (f.salida.filtro.on = v)), controles: <><Deslizador etiqueta="Tarda en cerrarse" valor={e.fx.salida.filtro.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setFx((f) => void (f.salida.filtro.compases = v), 'fx11')} /><Deslizador etiqueta="Acaba apagado en" valor={e.fx.salida.filtro.hasta_hz} min={150} max={3000} paso={50} formato={(v) => `${v} Hz`} onChange={(v) => setFx((f) => void (f.salida.filtro.hasta_hz = v), 'fx12')} /></> },
           { clave: 'sa-bateria', titulo: 'Batería de fondo', ayuda: 'Mantiene la batería de la canción bajo la acapela para no perder energía.', on: e.fx.salida.bateria.on, onToggle: (v) => setFx((f) => void (f.salida.bateria.on = v)), controles: <Deslizador etiqueta="Volumen" valor={e.fx.salida.bateria.nivel_db} min={-24} max={0} formato={(v) => `${v} dB`} onChange={(v) => setFx((f) => void (f.salida.bateria.nivel_db = v), 'fx13')} /> },
@@ -414,8 +450,123 @@ export function Inspector(): JSX.Element | null {
         ]} />
       </Seccion>
 
+      {/* ——— OUTRO INSTRUMENTAL ——— */}
+      <Seccion titulo={tr('Outro instrumental', 'Instrumental outro')} descripcion={tr('Compases limpios de ritmo al final (solo o después de la acapela) para cuadrar la mezcla siguiente en directo.', 'Clean beat bars at the very end (standalone or after acapella) for smooth live mixing.')} resumen={ou.enabled ? `${ou.bars} ${tr('compases', 'bars')}` : tr('Apagado', 'Off')} derecha={<Interruptor etiqueta={tr('Outro instrumental', 'Instrumental outro')} valor={ou.enabled} onChange={(v) => cambiar((x) => void (x.outro.enabled = v))} />}>
+        {ou.enabled ? (
+          <>
+            <Acciones onEscuchar={() => escuchar('outro')} onRestablecer={() => restablecerSeccion('outro')} />
+            <Fila apilada etiqueta="Sonido" ayuda="Base rítmica para mezclar cómodo.">
+              <Segmentado<Fuente> valor={ou.source} opciones={[{ v: 'inst', t: 'Completo', titulo: 'Todo el instrumental' }, { v: 'drums', t: 'Batería' }, { v: 'drums_bass', t: 'Bat. + bajo' }]} onChange={(v) => cambiar((x) => void (x.outro.source = v))} />
+            </Fila>
+            <Fila etiqueta="Duración" ayuda="En compases.">
+              <Segmentado valor={ou.bars} opciones={[4, 8, 12, 16].map((n) => ({ v: n, t: String(n) }))} onChange={(v) => cambiar((x) => void (x.outro.bars = v))} />
+            </Fila>
+            <Fila apilada etiqueta="Repetir en bucle" ayuda="Repite los primeros compases hasta llenar el outro.">
+              <Segmentado valor={ou.loop_bars} opciones={[{ v: 0, t: 'No' }, { v: 1, t: '1' }, { v: 2, t: '2' }, { v: 4, t: '4' }]} onChange={(v) => cambiar((x) => void (x.outro.loop_bars = v))} />
+            </Fila>
+            <Fila etiqueta="Igualar volumen" ayuda="Ajusta el volumen del outro respecto a la canción.">
+              <Interruptor etiqueta="Igualar volumen del outro" valor={ou.level_match} onChange={(v) => cambiar((x) => void (x.outro.level_match = v))} />
+            </Fila>
+            <Deslizador etiqueta="Volumen extra" valor={ou.gain_db} min={-12} max={12} paso={0.5} formato={(v) => `${sgn(v)} dB`} onChange={(v) => cambiar((x) => void (x.outro.gain_db = v), 'g-outro')} />
+            <Deslizador etiqueta="Fundido final" valor={ou.fade_out_ms} min={0} max={4000} paso={100} formato={(v) => (v === 0 ? 'Corte seco' : `${v} ms`)} onChange={(v) => cambiar((x) => void (x.outro.fade_out_ms = v), 'f-outro')} />
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="mb-2 flex flex-wrap gap-2">
+                <Btn tam="sm" variante={seleccionando === 'outro' ? 'primario' : 'suave'} onClick={() => setSeleccionando(seleccionando === 'outro' ? false : 'outro')} titulo="Arrastra sobre la canción de arriba para elegir el tramo del outro">
+                  {seleccionando === 'outro' ? 'Arrastra sobre la canción…' : 'Elegir con el ratón'}
+                </Btn>
+                {ou.fuente_s !== null && <Btn tam="sm" variante="fantasma" icono="repetir" onClick={() => elegirTrozoOutro(null)}>Igual que la intro</Btn>}
+              </div>
+              <Fila apilada etiqueta="Trozo que suena" ayuda={ou.fuente_s === null ? 'Usa el mismo bloque que la intro.' : `Empieza en el compás ${barNumber(an, kOutro)}. Cuenta ${ou.bars} compases.`}>
+                <Ajuste pasos={[{ t: '−8', d: -8 }, { t: '−1', d: -1 }, { t: '+1', d: 1 }, { t: '+8', d: 8 }]} onPaso={(d) => elegirTrozoOutro(barTime(an, kOutro + d))} />
+              </Fila>
+              {(an.melodias?.length ?? 0) > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {an.melodias!.map((m) => (
+                    <Chip key={m.start_s} titulo={`Melodía repetida ${m.repeticiones} veces`} activo={ou.fuente_s !== null && Math.abs(m.start_s - fuenteOutro) < 0.5} onClick={() => elegirTrozoOutro(m.start_s)}>
+                      {fmt(m.start_s)} · ×{m.repeticiones}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="text-[12px] text-faint">Actívalo si quieres cerrar el extended con base instrumental (ideal para mezclar en cabina).</p>
+        )}
+      </Seccion>
+
+      {/* ——— CORTAR PARTES ——— */}
+      <Seccion titulo={tr('Cortar partes', 'Quick Hitter & Cuts')} resumen={resumenCortes} descripcion={tr('Acorta el tema en un clic o quita trozos de tu extended ya montado.', '1-click Quick Hitter or remove unwanted sections on the final timeline.')}>
+        <div className="mb-3 rounded-2xl bg-sunken p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold">{tr('Versión corta (Quick Hitter)', 'Quick Hitter (Short Edit)')}</div>
+              <p className="mt-0.5 text-[12px] leading-snug text-faint">
+                {qhActivo
+                  ? tr('Activa: deja solo la 1.ª vuelta + el 1.º estribillo y salta directo al final.', 'Active: keeps Verse 1 + Chorus 1 and jumps straight to the ending.')
+                  : an.quick_hitter
+                    ? tr(`Intro + 1.ª estrofa + 1.º estribillo y salta al final (ahorra ~${Math.round(an.quick_hitter.ahorro_s)} s).`, `Intro + Verse 1 + Chorus 1 straight to end (saves ~${Math.round(an.quick_hitter.ahorro_s)}s).`)
+                    : tr('Deja la 1.ª vuelta de la canción y salta directo al final para sets rápidos.', 'Shorten to first verse/chorus + ending for tight club sets.')}
+              </p>
+            </div>
+            {(qhRango || qhActivo) && (
+              <Btn tam="sm" variante={qhActivo ? 'primario' : 'suave'} onClick={alternarQuickHitter}>
+                {qhActivo ? tr('Quitar', 'Remove') : tr('Activar', 'Enable')}
+              </Btn>
+            )}
+          </div>
+        </div>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Btn tam="sm" variante={seleccionando === 'corte' ? 'primario' : 'suave'} onClick={() => setSeleccionando(seleccionando === 'corte' ? false : 'corte')} titulo="Arrastra sobre la pista «Tu extended» para marcar lo que quieres quitar">
+            {seleccionando === 'corte' ? 'Arrastra sobre «Tu extended»…' : 'Cortar con el ratón'}
+          </Btn>
+          {(e.cortes_salida ?? []).length > 0 && <Btn tam="sm" variante="fantasma" onClick={() => cambiar((x) => void (x.cortes_salida = []))}>Quitar todos los cortes</Btn>}
+        </div>
+        {(e.cortes_salida ?? []).length === 0 ? (
+          <p className="text-[12px] leading-snug text-faint">Todavía no has cortado nada. Marca un trozo con el ratón en la pista de abajo («Tu extended»); mantén Alt para marcarlo sin imán. También puedes pulsar la ✕ roja de un corte para deshacerlo.</p>
+        ) : (
+          <ul className="mb-3">
+            {(e.cortes_salida ?? []).map((c, i) => (
+              <li key={i} className="border-t border-line py-2 text-[13px] first:border-0">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-soft">Corte {i + 1} · <span className="num">{(c.fin_s - c.ini_s).toFixed(3).replace('.', ',')} s</span></span>
+                  <span className="flex gap-1">
+                    <Btn tam="sm" icono="play" titulo="Escuchar cómo queda el empalme" onClick={() => escucharCorte(i)}>Oír</Btn>
+                    <Btn tam="sm" variante="fantasma" onClick={() => quitarCorte(i)}>Quitar corte</Btn>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CampoTiempo etiqueta="Inicio del corte" valor={c.ini_s} onChange={(t) => cambiar((x) => void (x.cortes_salida[i].ini_s = t), 'corte-i' + i)} />
+                  <span className="text-faint">→</span>
+                  <CampoTiempo etiqueta="Fin del corte" valor={c.fin_s} onChange={(t) => cambiar((x) => void (x.cortes_salida[i].fin_s = t), 'corte-f' + i)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(info?.silencios?.length ?? 0) > 0 && (
+          <div className="border-t border-line pt-3">
+            <div className="text-[13px] font-medium">Huecos sin sonido en tu extended</div>
+            <p className="mb-2 text-[12px] leading-snug text-faint">Pausas de más de un cuarto de segundo. Pulsa una para quitarla.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {info!.silencios!.map((h) => (
+                <Chip key={h.ini_s} titulo="Quitar este hueco" onClick={() => anadirCorte(aBruto(h.ini_s, e.cortes_salida ?? []), aBruto(h.fin_s, e.cortes_salida ?? []))}>
+                  {fmt(h.ini_s, true)} · {(h.fin_s - h.ini_s).toFixed(1).replace('.', ',')} s ✂
+                </Chip>
+              ))}
+            </div>
+          </div>
+        )}
+        {(e.cortes ?? []).length > (qhActivo ? 1 : 0) && (
+          <div className="mt-3 border-t border-line pt-3 text-[12px] text-faint">
+            Tienes {(e.cortes ?? []).length} corte(s) en la canción original.{' '}
+            <button type="button" className="underline underline-offset-2" onClick={() => cambiar((x) => void (x.cortes = []))}>Quitarlos</button>
+          </div>
+        )}
+      </Seccion>
+
       {/* ——— EXPORTACIÓN ——— */}
-      <Seccion titulo="Exportación" descripcion="Cómo se guarda el archivo final." resumen={`${(ajustes?.formato ?? 'mp3').toUpperCase()}`}>
+      <Seccion titulo={tr('Exportación', 'Export')} descripcion={tr('Cómo se guarda el archivo final.', 'Output format, artwork & DJ pack export.')} resumen={`${(ajustes?.formato ?? 'mp3').toUpperCase()}`}>
         <Fila etiqueta="Formato">
           <Segmentado valor={ajustes?.formato ?? 'mp3'} opciones={[{ v: 'mp3', t: 'MP3' }, { v: 'wav', t: 'WAV' }, { v: 'flac', t: 'FLAC' }]} onChange={(v) => void guardarAjustes({ formato: v })} />
         </Fila>
@@ -435,14 +586,55 @@ export function Inspector(): JSX.Element | null {
             <p className="mt-1 text-[12px] leading-snug text-faint">Esta canción no tiene portada incrustada, así que el extended saldrá sin ella.</p>
           )}
         </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <div className="text-[13px] font-medium">{tr('Paquete DJ (exportar por partes)', 'DJ Pool Pack (batch export)')}</div>
+          <p className="mb-2 text-[12px] leading-snug text-faint">
+            {tr('Genera de golpe cada versión en un archivo distinto con BPM, Key Camelot y portada.', 'Export multiple DJ versions at once with BPM, Camelot Key & artwork.')}
+          </p>
+          <div className="mb-2.5 grid grid-cols-2 gap-1.5 text-[12px]">
+            {([
+              ['extended', 'Extended'],
+              ['quick_hitter', 'Quick Hitter'],
+              ['instrumental', tr('Solo Instrumental', 'Instrumental')],
+              ['acapela', tr('Solo Acapela', 'Acapella')]
+            ] as const).map(([v, label]) => {
+              const on = packVar.includes(v)
+              return (
+                <label key={v} className={`no-drag flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${on ? 'border-accent bg-accent-soft text-ink' : 'border-line text-soft'}`}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => setPackVar((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]))}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>{label}</span>
+                </label>
+              )
+            })}
+          </div>
+          <Btn
+            tam="sm"
+            variante="suave"
+            icono="bajar"
+            disabled={exportando.activo || packVar.length === 0}
+            onClick={() => void exportarPack(packVar)}
+          >
+            {exportando.activo ? tr('Exportando…', 'Exporting…') : tr(`Exportar selección (${packVar.length})`, `Export selected (${packVar.length})`)}
+          </Btn>
+        </div>
         {/* ——— AVANZADO (rejilla y sonido) ——— */}
         <details className="mt-3 border-t border-line pt-3">
-          <summary className="cursor-pointer text-[13px] font-medium text-soft hover:text-ink">Avanzado (rejilla y sonido)</summary>
+          <summary className="cursor-pointer text-[13px] font-medium text-soft hover:text-ink">{tr('Avanzado (rejilla y sonido)', 'Advanced (beatgrid & audio)')}</summary>
           <div className="mt-3">
-            <div className="text-[13px] font-medium">Rejilla</div>
-            <p className="mb-2 text-[12px] leading-snug text-faint">Las líneas verticales de la canción son los compases. Si no coinciden con los golpes, muévelas; las marcas se pegan a la nueva rejilla.</p>
+            <div className="text-[13px] font-medium">{tr('Rejilla', 'Beatgrid')}</div>
+            <p className="mb-2 text-[12px] leading-snug text-faint">{tr('Las líneas verticales de la canción son los compases. Si no coinciden con los golpes, muévelas; las marcas se pegan a la nueva rejilla.', 'Vertical lines mark bars. Nudge them if beats drift; cues snap to the adjusted grid.')}</p>
             <Fila etiqueta="Tempo">
               <span className="num text-[15px] font-medium">{an.bpm.toString().replace('.', ',')} BPM</span>
+            </Fila>
+            <Fila etiqueta={tr('Estabilidad del ritmo', 'Beatgrid stability')}>
+              <span className={`num text-[13px] font-medium ${(an.grid.fiables ?? 1) < 0.7 ? 'text-danger' : 'text-soft'}`}>
+                {Math.round((an.grid.fiables ?? 1) * 100)} %
+              </span>
             </Fila>
             <Fila etiqueta="Afinar la rejilla">
               <Ajuste pasos={[{ t: '−5 ms', d: -0.005 }, { t: '−1', d: -0.001 }, { t: '+1', d: 0.001 }, { t: '+5 ms', d: 0.005 }]} onPaso={(d) => moverRejilla(d)} />

@@ -31,6 +31,10 @@ EDICION_BASE = {
             "cola": False,         # cola de reverb de la última nota de la intro
             "cola_seg": 1.8,
         },
+        "progresiva": {            # 1.ª mitad más limpia (batería/bajo/filtro) y en la 2.ª mitad entra todo
+            "on": False,
+            "primera": "drums",    # drums | drums_bass | filtro
+        },
         "fuente_s": None,          # de dónde se toma el audio de la intro (None = el mismo compás donde entra la frase)
         "capas": {                 # mezclador: cada capa puede salir de un trozo distinto de la canción
             "on": False,
@@ -51,6 +55,16 @@ EDICION_BASE = {
         "gain_db": 0.0,
         "inst_fade_ms": 120.0,     # el instrumental se apaga en este tiempo al entrar la acapela
         "tail_fade_ms": 80.0,      # fundido del final
+    },
+    "outro": {
+        "enabled": False,
+        "source": "drums_bass",    # inst | drums | drums_bass
+        "bars": 8,
+        "loop_bars": 0,            # 0 = sin bucle; 1/2/4 = repite ese número de compases
+        "fuente_s": None,          # None = usa el mismo trozo que la intro
+        "level_match": True,
+        "gain_db": 0.0,
+        "fade_out_ms": 600.0,
     },
     "cortes_salida": [],           # trozos del RESULTADO que se quitan (segundos del extended): [{"ini_s": .., "fin_s": ..}]
     "cortes": [],                  # trozos de la canción que se quitan: [{"ini_s": .., "fin_s": ..}]
@@ -133,10 +147,20 @@ def normalizar_edicion(ed):
     ac["bars"] = int(min(64, max(1, ac["bars"])))
     if ac["start_s"] is None:
         ac["enabled"] = False
+    ou = ed["outro"]
+    ou["bars"] = int(min(32, max(1, ou["bars"])))
+    ou["loop_bars"] = int(ou["loop_bars"] or 0)
+    if ou["loop_bars"] not in (0, 1, 2, 4, 8):
+        ou["loop_bars"] = 0
+    if ou["source"] not in ("inst", "drums", "drums_bass"):
+        ou["source"] = "drums_bass"
+    ou["fade_out_ms"] = float(min(6000.0, max(0.0, ou["fade_out_ms"])))
     ed["crossfade_ms"] = float(min(200.0, max(0.0, ed["crossfade_ms"])))
     if it["enlace"]["tipo"] not in ("corte", "solapar"):
         it["enlace"]["tipo"] = "corte"
     it["enlace"]["ms"] = int(min(6000, max(100, it["enlace"]["ms"])))
+    if it["progresiva"]["primera"] not in ("drums", "drums_bass", "filtro"):
+        it["progresiva"]["primera"] = "drums"
     ed["cortes"] = limpiar_rangos(ed.get("cortes"))
     ed["cortes_salida"] = limpiar_rangos(ed.get("cortes_salida"))
     return ed
@@ -160,6 +184,28 @@ def unir(a, b, xf):
     if xf <= 0:
         return np.concatenate([a, b])
     return np.concatenate([a[:-xf], mezcla(a[-xf:], b[:xf]), b[xf:]])
+
+
+def _bucle_bloque(tomar_fn, ts, L, T4, loop_bars, xf, xf_s, extra_s=0.0):
+    """Construye un bloque de duración `L + xf_s + extra_s` desde `ts`, repitiendo `loop_bars` si se pide."""
+    if loop_bars:
+        k = loop_bars * T4
+        base = tomar_fn(ts, ts + k + xf_s)
+        n_rep = int(np.ceil(L / k))
+        paso = int(round(k * SR))
+        buf = np.zeros((n_rep * paso + xf + 8, 2), dtype=np.float32)
+        fin_ = np.linspace(0, 1, xf)[:, None]
+        for i in range(n_rep):
+            seg = base.copy()
+            if i > 0:
+                seg[:xf] *= fin_
+            if i < n_rep - 1:
+                seg[-xf:] *= 1 - fin_
+            a = i * paso
+            n = min(len(seg), len(buf) - a)
+            buf[a:a + n] += seg[:n]
+        return buf[: int(round(L * SR)) + xf]
+    return tomar_fn(ts, ts + L + xf_s + extra_s)
 
 
 def fuente(S, nombre):
@@ -189,12 +235,21 @@ def render(S, an, ed):
 
     # ---- fin del cuerpo y acapela
     hay_acapela = bool(ac["enabled"] and ac["start_s"] is not None)
+    hay_outro = bool(ed["outro"]["enabled"])
     if hay_acapela:
         tc = float(ac["start_s"])
         fin_cuerpo = tc
     else:
         fin_cuerpo = float(so["end_s"]) if so["end_s"] else dur
         fin_cuerpo = min(fin_cuerpo, dur)
+        if hay_outro:
+            if not so["end_s"] and F is not None and len(F) > 4:
+                med = float(np.median(F[:, 1]))
+                act = [b for b in range(len(F)) if F[b, 1] >= med - 12]
+                b_fin = (act[-1] + 1) if act else len(F) - 1
+                fin_cuerpo = min(dur - 0.1, t_compas(g, j0 + b_fin))
+            else:
+                fin_cuerpo = min(dur - 0.1, t_compas(g, int(round((fin_cuerpo - g["t0"]) / T4))))
     if fin_cuerpo <= R + 1.0:
         raise ValueError("La canción termina antes de empezar: revisa dónde retoma y dónde acaba")
 
@@ -247,38 +302,47 @@ def render(S, an, ed):
                 y = seg if y is None else y + seg
             return y if y is not None else np.zeros((int(round((b - a) * SR)), 2), dtype=np.float32)
 
-        if it["loop_bars"]:
-            k = it["loop_bars"] * T4
-            base = tomar(ts, ts + k + xf_s)          # el trozo + cola para empalmar
-            n_rep = int(np.ceil(L / k))
-            paso = int(round(k * SR))
-            buf = np.zeros((n_rep * paso + xf + 8, 2), dtype=np.float32)
-            fin_ = np.linspace(0, 1, xf)[:, None]
-            for i in range(n_rep):
-                seg = base.copy()
-                if i > 0:
-                    seg[:xf] *= fin_                 # entra suave...
-                if i < n_rep - 1:
-                    seg[-xf:] *= 1 - fin_            # ...mientras la repetición anterior se apaga sobre ella
-                a = i * paso
-                n = min(len(seg), len(buf) - a)
-                buf[a:a + n] += seg[:n]
-            intro = buf[: int(round(L * SR)) + xf]
-        else:
-            intro = tomar(ts, ts + L + xf_s + cola_s)
+        intro = _bucle_bloque(tomar, ts, L, T4, it["loop_bars"], xf, xf_s, cola_s)
+        prog = it["progresiva"]
+        nL = int(round(L * SR))
+        m_idx = min(nL, int(round(((N + pre + post) // 2) * T4 * SR))) if (prog["on"] and (N + pre + post) >= 2) else 0
+        if m_idx > SR // 2:
+            if prog["primera"] == "filtro":
+                intro_p1 = intro[: m_idx + xf].copy()
+                intro_p1[:m_idx] = efectos.barrido_filtro(intro_p1[:m_idx], 450.0, 900.0, "lp")
+            else:
+                def tomar_p1(a, b):
+                    if not usa_capas:
+                        return corte(fuente(S, prog["primera"]), a, b)
+                    permitidas = ("bateria",) if prog["primera"] == "drums" else ("bateria", "bajo")
+                    y = None
+                    for nombre, stem in (("bateria", S["drums"]), ("bajo", S["bass"])):
+                        if nombre not in permitidas or not capas[nombre]["on"]:
+                            continue
+                        c = capas[nombre]
+                        off = (float(c["desde_s"]) - fs) if c.get("desde_s") is not None else 0.0
+                        seg = corte(stem, a + off, b + off) * efectos._db(c["nivel_db"])
+                        y = seg if y is None else y + seg
+                    return y if y is not None else np.zeros((int(round((b - a) * SR)), 2), dtype=np.float32)
+
+                intro_p1 = _bucle_bloque(tomar_p1, ts, L, T4, it["loop_bars"], xf, xf_s, cola_s)
+            xf_m = min(xf, len(intro) - m_idx, len(intro_p1) - m_idx)
+            intro[:m_idx] = intro_p1[:m_idx]
+            if xf_m > 0:
+                intro[m_idx:m_idx + xf_m] = mezcla(intro_p1[m_idx:m_idx + xf_m], intro[m_idx:m_idx + xf_m])
         fxi = ed["fx"]["intro"]
         if fxi["bateria"]["on"] and not it["loop_bars"] and it["source"] != "drums" and not usa_capas:
             intro = intro + corte(S["drums"], ts, ts + L + xf_s) * efectos._db(fxi["bateria"]["nivel_db"])
         obj = sonoridad(corte(original, td, td + N * T4))
         gan = 1.0
         if it["level_match"] and obj is not None:
-            gan = nivelar(intro, obj, float(it["level_cap_db"]))
+            ref_intro = intro[m_idx:nL] if (m_idx > 0 and len(intro[m_idx:nL]) > SR // 2) else intro
+            gan = nivelar(ref_intro, obj, float(it["level_cap_db"]))
         gan *= 10 ** (float(it["gain_db"]) / 20)
         intro = (intro * gan).astype(np.float32)
         if it["fade_in_ms"] > 0:
             f = min(len(intro), int(it["fade_in_ms"] / 1000 * SR))
             intro[:f] *= np.linspace(0, 1, f)[:, None]
-        nL = int(round(L * SR))
         # --- efectos sobre la propia intro (de dentro hacia fuera)
         if fxi["crescendo"]["on"]:
             intro[:nL] = efectos.crescendo(intro[:nL], float(fxi["crescendo"]["desde_db"]))
@@ -315,7 +379,7 @@ def render(S, an, ed):
             avisos.append("intro_corta")
 
     # ---- cuerpo (con los trozos que el usuario ha cortado)
-    ext = xf_s if hay_acapela else 0.0
+    ext = xf_s if (hay_acapela or hay_outro) else 0.0
     cortes = [c for c in ed["cortes"] if c["fin_s"] > R + 0.2 and c["ini_s"] < fin_cuerpo - 0.2]
     puntos = [(R, fin_cuerpo)]
     if cortes:
@@ -453,7 +517,7 @@ def render(S, an, ed):
         wet_eco = wet_rev = None
         if fxs["eco"]["on"]:
             m = min(len(cola), int(2 * T * SR))
-            wet_eco = efectos.eco(antes_fade[-m:], float(fxs["eco"]["division"]) * T, 0.5, 3.0) * efectos._db(fxs["eco"]["mezcla_db"])
+            wet_eco = efectos.eco(antes_fade[-m:], float(fxs["eco"]["division"]) * T, 0.5, 3.0, ping_pong=bool(fxs["eco"].get("ping_pong", True))) * efectos._db(fxs["eco"]["mezcla_db"])
             wet_eco_ini = len(cola) - m
             extra = max(extra, (wet_eco_ini + len(wet_eco) - len(cola)) / SR)
         if fxs["reverb"]["on"]:
@@ -462,7 +526,7 @@ def render(S, an, ed):
             wet_rev_dentro = rv[:len(cola)] - cola
             extra = max(extra, len(wet_rev) / SR)
         if fxs["impacto_final"]["on"]:
-            extra = max(extra, 1.6)
+            extra = max(extra, 2.2)
         if extra > 0:
             total = len(cola) + int(extra * SR)
             ext = np.zeros((total, 2), dtype=np.float32)
@@ -509,16 +573,46 @@ def render(S, an, ed):
                 envio = out[i_ac - m:i_ac].copy()
                 if ftr["silencio"]["on"]:
                     envio = envio  # el eco sigue sonando aunque se calle la canción
-                sumar_ac(i_ac - m, efectos.eco(envio, float(ftr["eco"]["division"]) * T, 0.5, 2.5) * efectos._db(ftr["eco"]["mezcla_db"]))
+                sumar_ac(i_ac - m, efectos.eco(envio, float(ftr["eco"]["division"]) * T, 0.5, 2.5, ping_pong=bool(ftr["eco"].get("ping_pong", True))) * efectos._db(ftr["eco"]["mezcla_db"]))
             if ftr["impacto"]["on"]:
                 sumar_ac(i_ac, efectos.impacto(pico_ref * efectos._db(ftr["impacto"]["nivel_db"])))
             if ftr["caida_graves"]["on"]:
                 sumar_ac(i_ac, efectos.sub_grave(pico_ref * efectos._db(ftr["caida_graves"]["nivel_db"])))
         t_fin = t_ac + n_s
         info["acapela"] = dict(duracion_s=round(n_s, 3), compases=round(n_s / T4, 2))
-    elif ed["end_fade_ms"] > 0:
+    elif ed["end_fade_ms"] > 0 and not hay_outro:
         f = min(len(out), int(ed["end_fade_ms"] / 1000 * SR))
         out[-f:] *= np.linspace(1, 0, f)[:, None]
+
+    # ---- outro instrumental (opcional, para mezclar la salida en directo)
+    t_outro = None
+    if hay_outro:
+        ou = ed["outro"]
+        t_outro = t_fin if hay_acapela else t_ac
+        fs_out = float(ou["fuente_s"]) if ou.get("fuente_s") is not None else float(it.get("fuente_s") if it.get("fuente_s") is not None else it["start_s"])
+        L_out = ou["bars"] * T4
+        src_out = fuente(S, ou["source"])
+        out_blk = _bucle_bloque(lambda a, b: corte(src_out, a, b), fs_out, L_out, T4, ou["loop_bars"], xf, xf_s)
+        obj_out = sonoridad(corte(original, fs_out, fs_out + min(ou["bars"], 8) * T4))
+        gan_out = nivelar(out_blk, obj_out, float(it["level_cap_db"])) if (ou["level_match"] and obj_out is not None) else 1.0
+        gan_out *= 10 ** (float(ou["gain_db"]) / 20)
+        out_blk = (out_blk * gan_out).astype(np.float32)[: int(round(L_out * SR))]
+        if ou["fade_out_ms"] > 0:
+            fo = min(len(out_blk), int(ou["fade_out_ms"] / 1000 * SR))
+            if fo > 0:
+                out_blk[-fo:] *= np.linspace(1, 0, fo)[:, None]
+        i_out = int(round(t_outro * SR))
+        cola_fx = out[i_out:].copy() if (hay_acapela and len(out) > i_out) else None
+        if hay_acapela:
+            base_out = np.pad(out[:i_out], ((0, xf), (0, 0)))
+        else:
+            base_out = out[: i_out + xf] if len(out) >= i_out + xf else np.pad(out[:i_out], ((0, max(0, i_out + xf - len(out[:i_out]))), (0, 0)))
+        out = unir(base_out, out_blk, xf)
+        if cola_fx is not None and len(cola_fx) > 0:
+            m = min(len(cola_fx), len(out) - i_out)
+            if m > 0:
+                out[i_out:i_out + m] += cola_fx[:m]
+        info["outro"] = dict(duracion_s=round(L_out, 3), compases=ou["bars"], ganancia_db=round(20 * np.log10(max(gan_out, 1e-6)), 1))
 
     if not hay_acapela and (any(v["on"] for v in ed["fx"]["salida"].values()) or any(v["on"] for v in ed["fx"]["transicion"].values())):
         avisos.append("fx_salida_sin_acapela")
@@ -530,6 +624,8 @@ def render(S, an, ed):
         segmentos.append(dict(tipo="cancion", ini=t_cuerpo + p_, fin=t_cuerpo + p_ + (b_ - a_), origen_ini=a_))
     if hay_acapela:
         segmentos.append(dict(tipo="acapela", ini=t_ac, fin=t_fin, origen_ini=tc))
+    if t_outro is not None:
+        segmentos.append(dict(tipo="outro", ini=t_outro, fin=t_outro + L_out, origen_ini=fs_out))
     info["cortes_s"] = [round(t_cuerpo + c, 3) for c in cortes_rel]
     mapa = None
     if ed["cortes_salida"]:
@@ -542,10 +638,40 @@ def render(S, an, ed):
         segmentos = nuevos
         info["cortes_s"] = [round(mapa(c["ini_s"]), 3) for c in ed["cortes_salida"] if c["ini_s"] < len(out) / SR + 100] + info.get("cortes_s", [])
         info["quitado_salida_s"] = round(sum(c["fin_s"] - c["ini_s"] for c in ed["cortes_salida"]), 3)
+    uniones_base = ([t_cuerpo] if intro is not None else []) + ([t_ac] if hay_acapela else []) + ([t_outro] if t_outro is not None else [])
+    l_song = sonoridad(corte(original, R, min(dur, R + 16.0)))
+    s_in = next((s for s in segmentos if s["tipo"] == "intro"), None)
+    s_ou = next((s for s in segmentos if s["tipo"] == "outro"), None)
+    l_in = sonoridad(out[int(round(s_in["ini"] * SR)): int(round(s_in["fin"] * SR))]) if s_in and s_in["fin"] - s_in["ini"] > 0.6 else None
+    l_ou = sonoridad(out[int(round(s_ou["ini"] * SR)): int(round(s_ou["fin"] * SR))]) if s_ou and s_ou["fin"] - s_ou["ini"] > 0.6 else None
+    def _r1(v):
+        return round(float(v), 1) if (v is not None and np.isfinite(v)) else None
+
+    info["niveles"] = dict(
+        lufs_cancion=_r1(l_song),
+        lufs_intro=_r1(l_in),
+        dif_intro_db=_r1(l_in - l_song) if (l_in is not None and l_song is not None and np.isfinite(l_in) and np.isfinite(l_song)) else None,
+        lufs_outro=_r1(l_ou),
+        dif_outro_db=_r1(l_ou - l_song) if (l_ou is not None and l_song is not None and np.isfinite(l_ou) and np.isfinite(l_song)) else None,
+        pico_db=round(float(20 * np.log10(max(float(np.abs(out).max()), 1e-6))), 1),
+    )
     info.update(duracion_s=round(len(out) / SR, 3), segmentos=segmentos, avisos=avisos,
-                uniones=[round(mapa(x) if mapa else x, 3) for x in ([t_cuerpo] if intro is not None else []) + ([t_ac] if hay_acapela else [])])
+                uniones=[round(mapa(x) if mapa else x, 3) for x in uniones_base])
     info["quitado_s"] = round(quitado, 3)
     return out.astype(np.float32), info
+
+
+def vu_estereo(out, fps=25):
+    """Picos L/R en dBFS (-96..0) por ventana `1/fps` s, codificados como int8 interleaved base64."""
+    import base64
+
+    w = max(1, int(SR // fps))
+    n = len(out) // w
+    if n <= 0:
+        return dict(fps=fps, n=0, datos="")
+    bloques = np.abs(out[: n * w]).reshape(n, w, 2).max(1)
+    db = np.clip(np.round(20 * np.log10(np.maximum(bloques, 1e-5))), -96, 0).astype(np.int8)
+    return dict(fps=fps, n=n, datos=base64.b64encode(db.tobytes()).decode("ascii"))
 
 
 # ----------------------------------------------------------------------------- masterizado y exportación

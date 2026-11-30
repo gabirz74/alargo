@@ -52,6 +52,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - name: Construir instalador
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run ${{ matrix.script }}
       - name: Prueba automática de la app empaquetada (macOS)
         if: matrix.plataforma == 'darwin'

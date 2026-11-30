@@ -303,6 +303,42 @@ def elegir_estribillo(tabla, n_bar, umbral=0.6):
     return None, {}
 
 
+def sugerir_quick_hitter(Sm, grid, j0, n_bar, d_bar, c_bar, activo, fase_fin=0):
+    """Propone un corte en la zona central para dejar el tema en versión corta (Quick Hitter):
+    intro + 1.ª estrofa + 1.º estribillo, saltando directo al estribillo final / outro."""
+    limite = c_bar if c_bar is not None else n_bar
+    if limite - d_bar < 16:
+        return None
+    b_corte = None
+    if c_bar is not None and len(Sm) > c_bar:
+        act = np.asarray(activo)
+        for j in range(max(0, d_bar + 4), max(0, c_bar - W + 1)):
+            if (j - fase_fin) % BARS_BLOCK != 0:
+                continue
+            if Sm[c_bar, j] >= 0.50 and float(act[j:j + W].mean()) >= 0.35:
+                if j - d_bar <= 8 and j + 2 * W <= c_bar - 6 and j + W < len(Sm) and Sm[c_bar, j + W] >= 0.45:
+                    b_corte = j + 2 * W
+                else:
+                    b_corte = j + W
+                break
+    if b_corte is None:
+        objetivo = d_bar + 16
+        b_snap = fase_fin + BARS_BLOCK * round((objetivo - fase_fin) / BARS_BLOCK)
+        while b_snap < d_bar + 8:
+            b_snap += BARS_BLOCK
+        while b_snap > limite - 8 and b_snap - BARS_BLOCK >= d_bar + 8:
+            b_snap -= BARS_BLOCK
+        if d_bar + 8 <= b_snap <= limite - 6:
+            b_corte = b_snap
+        elif limite - 8 >= d_bar + 8:
+            b_corte = min(objetivo, limite - 8)
+    if b_corte is None or limite - b_corte < 6 or b_corte <= d_bar + 4:
+        return None
+    ini_s = round(t_compas(grid, j0 + b_corte), 4)
+    fin_s = round(t_compas(grid, j0 + limite), 4)
+    return dict(ini_s=ini_s, fin_s=fin_s, compases_cuerpo=int(b_corte - d_bar), ahorro_s=round(fin_s - ini_s, 1))
+
+
 # ----------------------------------------------------------------------------- sonoridad y picos
 def sonoridad(x):
     return pyln.Meter(SR).integrated_loudness(x) if len(x) > SR // 2 else None
@@ -413,3 +449,29 @@ def picos_bandas(x, pps=100, ini_s=0.0):
         esc = float(np.percentile(np.abs(y[:: max(1, len(y) // 400000)]), 99.7)) + 1e-6
         out[k] = picos(y, pps, esc, ini_s)
     return out
+
+
+_PROF_MAJ = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+_PROF_MIN = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+_MAJ_KEYS = [("C", "8B"), ("Db", "3B"), ("D", "10B"), ("Eb", "5B"), ("E", "12B"), ("F", "7B"), ("F#", "2B"), ("G", "9B"), ("Ab", "4B"), ("A", "11B"), ("Bb", "6B"), ("B", "1B")]
+_MIN_KEYS = [("Cm", "5A"), ("C#m", "12A"), ("Dm", "7A"), ("Ebm", "2A"), ("Em", "9A"), ("Fm", "4A"), ("F#m", "11A"), ("Gm", "6A"), ("G#m", "1A"), ("Am", "8A"), ("Bbm", "3A"), ("Bm", "10A")]
+
+
+def detectar_tonalidad(x):
+    """Estima (tonalidad_musical, camelot) a partir de las pistas armónicas usando perfiles Krumhansl-Schmuckler."""
+    y = x.mean(1) if x.ndim == 2 else np.asarray(x, dtype=np.float32)
+    if len(y) < SR * 2 or float(np.abs(y).max()) < 1e-6:
+        return "", ""
+    ch = librosa.feature.chroma_cens(y=y, sr=SR, hop_length=2048).mean(1)
+    if float(ch.std()) < 1e-8:
+        return "", ""
+    mejor_corr, mejor = -2.0, ("", "")
+    for i in range(12):
+        rot = np.roll(ch, -i)
+        cm = float(np.corrcoef(rot, _PROF_MAJ)[0, 1])
+        cn = float(np.corrcoef(rot, _PROF_MIN)[0, 1])
+        if cm > mejor_corr:
+            mejor_corr, mejor = cm, _MAJ_KEYS[i]
+        if cn > mejor_corr:
+            mejor_corr, mejor = cn, _MIN_KEYS[i]
+    return mejor

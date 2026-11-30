@@ -29,12 +29,12 @@ export type Efectos = {
     silencio: { on: boolean; tiempos: number }
     freno: { on: boolean; tiempos: number }
     tartamudeo: { on: boolean; tiempos: number; division: number }
-    eco: { on: boolean; division: number; mezcla_db: number }
+    eco: { on: boolean; division: number; mezcla_db: number; ping_pong?: boolean }
     impacto: { on: boolean; nivel_db: number }
     caida_graves: { on: boolean; nivel_db: number }
   }
   salida: {
-    eco: { on: boolean; division: number; mezcla_db: number }
+    eco: { on: boolean; division: number; mezcla_db: number; ping_pong?: boolean }
     reverb: { on: boolean; seg: number; mezcla: number }
     filtro: { on: boolean; hasta_hz: number; compases: number }
     bateria: { on: boolean; nivel_db: number }
@@ -62,6 +62,7 @@ export type Edicion = {
     fade_in_ms: number
     fuente_s: number | null
     enlace: { tipo: 'corte' | 'solapar'; ms: number; cola: boolean; cola_seg: number }
+    progresiva?: { on: boolean; primera: 'drums' | 'drums_bass' | 'filtro' }
     capas: {
       on: boolean
       bateria: Capa
@@ -78,6 +79,16 @@ export type Edicion = {
     gain_db: number
     inst_fade_ms: number
     tail_fade_ms: number
+  }
+  outro: {
+    enabled: boolean
+    source: 'inst' | 'drums' | 'drums_bass'
+    bars: number
+    loop_bars: 0 | 1 | 2 | 4 | 8
+    fuente_s: number | null
+    level_match: boolean
+    gain_db: number
+    fade_out_ms: number
   }
   grid?: { shift_s: number }
   cortes: { ini_s: number; fin_s: number }[]
@@ -96,6 +107,11 @@ export type Analisis = {
   artista: string
   duracion_s: number
   bpm: number
+  key?: string
+  camelot?: string
+  album?: string
+  genre?: string
+  date?: string
   grid: { T: number; t0: number; fiables: number; desv_ms: number }
   j0: number
   n_bar: number
@@ -104,6 +120,7 @@ export type Analisis = {
   entradas_voz: [number, number][]
   silencios?: { ini_s: number; fin_s: number }[]
   melodias?: { compas: number; start_s: number; repeticiones: number; energia_db: number }[]
+  quick_hitter?: { ini_s: number; fin_s: number; compases_cuerpo: number; ahorro_s: number } | null
   alternativas: {
     intro: { start_s: number; resume_s: number; info: Record<string, unknown> }[]
     acapela: { start_s: number; parecido: number; densidad_voz: number }[]
@@ -120,6 +137,8 @@ export type Proyecto = {
   calidad: 'alta' | 'rapida'
   duracion_s?: number
   bpm?: number
+  key?: string
+  camelot?: string
   estado: 'en_cola' | 'analizando' | 'listo' | 'error'
   error?: string
   progreso?: number
@@ -128,7 +147,19 @@ export type Proyecto = {
   portada?: boolean
 }
 
-export type Segmento = { tipo: 'intro' | 'cancion' | 'acapela'; ini: number; fin: number; origen_ini: number }
+export type NivelesRender = {
+  lufs_cancion: number | null
+  lufs_intro: number | null
+  dif_intro_db: number | null
+  lufs_outro: number | null
+  dif_outro_db: number | null
+  pico_db: number
+}
+export type VuDatos = { fps: number; n: number; datos: string }
+export type PresetUsuario = { id: string; nombre: string; fx: Efectos }
+export type Actualizacion = { hay: boolean; actual: string; nueva?: string; url?: string; fecha?: string }
+
+export type Segmento = { tipo: 'intro' | 'cancion' | 'acapela' | 'outro'; ini: number; fin: number; origen_ini: number }
 export type InfoRender = {
   duracion_s: number
   segmentos: Segmento[]
@@ -139,6 +170,9 @@ export type InfoRender = {
   avisos: string[]
   intro?: { duracion_s: number; tiempos: number; extra_pre: number; extra_post: number; ganancia_db: number }
   acapela?: { duracion_s: number; compases: number }
+  outro?: { duracion_s: number; compases: number; ganancia_db: number }
+  niveles?: NivelesRender
+  vu?: VuDatos
   picos: PicosCrudos
   url: string
 }
@@ -146,6 +180,8 @@ export type InfoRender = {
 export type Ajustes = {
   calidad: 'alta' | 'rapida'
   tema: 'sistema' | 'claro' | 'oscuro'
+  idioma?: 'sistema' | 'es' | 'en'
+  vistaEditor?: 'rapido' | 'pro'
   carpetaSalida: string
   formato: 'mp3' | 'wav' | 'flac'
   kbps: number
@@ -153,6 +189,7 @@ export type Ajustes = {
   patron: string
   preguntarDonde: boolean
   portada: 'marca' | 'igual' | 'ninguna'
+  presetsFx?: PresetUsuario[]
 }
 
 export type Hardware = {

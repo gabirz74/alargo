@@ -12,8 +12,9 @@ from .render import EDICION_BASE, normalizar_edicion
 
 
 def etiquetas(path):
-    """(título, artista) a partir de las etiquetas del archivo o, si no hay, del nombre «Artista - Título»."""
+    """(título, artista, extras) a partir de las etiquetas del archivo o del nombre «Artista - Título»."""
     titulo = artista = None
+    extras = {}
     try:
         import mutagen
 
@@ -21,6 +22,10 @@ def etiquetas(path):
         if m:
             titulo = (m.get("title") or [None])[0]
             artista = (m.get("artist") or [None])[0]
+            for campo in ("album", "genre", "date"):
+                v = (m.get(campo) or [None])[0]
+                if v:
+                    extras[campo] = str(v).strip()
     except Exception:
         pass
     nombre = os.path.splitext(os.path.basename(path))[0]
@@ -31,7 +36,7 @@ def etiquetas(path):
             titulo = t.strip()
         else:
             titulo = nombre
-    return titulo, artista or ""
+    return titulo, artista or "", extras
 
 
 def _beats(ruta_audio):
@@ -75,7 +80,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None):
     os.makedirs(proj, exist_ok=True)
     trabajo = project.ruta(proj, "_trabajo")
     os.makedirs(trabajo, exist_ok=True)
-    titulo, artista = etiquetas(entrada)
+    titulo, artista, extras = etiquetas(entrada)
 
     prog.etapa("Preparando el audio", 0.0, 0.04)
     wav = project.ruta(trabajo, "original.wav")
@@ -128,7 +133,9 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None):
     prog.set(0.85)
 
     melodias = dsp.candidatos_melodia(S["other"] + S["bass"], grid, j0, n_bar, F, fase_ini)
+    key_musical, camelot = dsp.detectar_tonalidad(S["other"] + S["bass"])
     d_bar, R, info_in = cands[0]
+    quick_hitter = dsp.sugerir_quick_hitter(Sm, grid, j0, n_bar, d_bar, c_bar, activo, fase_fin)
     sug = dict(
         intro=dict(start_s=dsp.t_compas(grid, j0 + d_bar)),
         song=dict(start_s=R),
@@ -144,12 +151,14 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None):
 
     an = dict(
         version=1, titulo=titulo, artista=artista, duracion_s=round(dur, 3), bpm=round(60 / grid["T"], 2),
+        key=key_musical, camelot=camelot, album=extras.get("album", ""), genre=extras.get("genre", ""), date=extras.get("date", ""),
         grid=dict(T=grid["T"], t0=grid["t0"], fiables=round(grid["fiables"], 3), desv_ms=round(grid["desv_ms"], 1),
                   ajuste_bateria_ms=grid.get("ajuste_bateria_ms")),
         j0=j0, n_bar=n_bar, F=np.round(F, 2).tolist(), activo=[bool(a) for a in activo],
         fase=dict(global_=fase0, inicio=fase_ini, final=fase_fin),
         entradas_voz=[[round(t, 3), round(min(g, 9.0), 2)] for t, g in entradas],
         alternativas=dict(intro=otras_intro, acapela=otras_acap), melodias=melodias, silencios=dsp.detectar_silencios(S["original"]),
+        quick_hitter=quick_hitter,
         info_sugerencia=dict(intro=info_in, estribillo=info_fin),
         calidad=calidad, ajuste=dict(lag_muestras=int(lag_r), ganancias=g_r),
     )
@@ -166,6 +175,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None):
     project.escribir_json(project.ruta(proj, "sugerencia.json"), sug)
     meta = dict(id=os.path.basename(os.path.abspath(proj)), titulo=titulo, artista=artista, archivo=entrada,
                 creado=time.strftime("%Y-%m-%dT%H:%M:%S"), calidad=calidad, duracion_s=an["duracion_s"], bpm=an["bpm"],
+                key=key_musical, camelot=camelot,
                 estado="listo", portada=bool(tiene_portada), segundos_analisis=round(time.time() - t_ini))
     project.escribir_json(project.ruta(proj, "proyecto.json"), meta)
     shutil.rmtree(trabajo, ignore_errors=True)

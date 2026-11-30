@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { Ajustes } from './Ajustes'
 import { Biblioteca } from './Biblioteca'
 import { Editor } from './Editor'
+import { useTr } from './i18n'
 import { useStore } from './store'
 import { Icono } from './ui'
 
 function Avisos(): JSX.Element {
   const { avisos, quitarAviso } = useStore()
+  const tr = useTr()
   return (
     <div className="pointer-events-none fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
       {avisos.map((a) => (
@@ -18,7 +20,7 @@ function Avisos(): JSX.Element {
               {a.accion.texto}
             </button>
           )}
-          <button type="button" aria-label="Cerrar aviso" onClick={() => quitarAviso(a.id)} className="grid h-6 w-6 place-items-center rounded-md opacity-70 hover:opacity-100">
+          <button type="button" aria-label={tr('Cerrar aviso', 'Dismiss notice')} onClick={() => quitarAviso(a.id)} className="grid h-6 w-6 place-items-center rounded-md opacity-70 hover:opacity-100">
             <Icono n="cerrar" size={14} />
           </button>
         </div>
@@ -29,6 +31,7 @@ function Avisos(): JSX.Element {
 
 export function App(): JSX.Element {
   const { vista, init, crear } = useStore()
+  const tr = useTr()
   const [arrastrando, setArrastrando] = useState(false)
 
   useEffect(() => {
@@ -80,7 +83,7 @@ export function App(): JSX.Element {
       {vista === 'ajustes' && <Ajustes />}
       {arrastrando && (
         <div className="pointer-events-none absolute inset-3 z-40 grid place-items-center rounded-[28px] border-2 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm">
-          <div className="display text-[28px] font-bold text-accent">Suelta para analizar</div>
+          <div className="display text-[28px] font-bold text-accent">{tr('Suelta para analizar', 'Drop to analyze')}</div>
         </div>
       )}
       <Avisos />

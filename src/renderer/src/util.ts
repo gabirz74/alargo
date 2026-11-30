@@ -1,10 +1,17 @@
-import type { Analisis, Picos, PicosCrudos } from './types'
+import type { Analisis, Edicion, Picos, PicosCrudos, VuDatos } from './types'
 
 export function decodificarPicos(p: PicosCrudos): Picos {
   const bin = atob(p.datos)
   const datos = new Int8Array(bin.length)
   for (let i = 0; i < bin.length; i++) datos[i] = (bin.charCodeAt(i) << 24) >> 24
   return { pps: p.pps, n: p.n, escala: p.escala, datos }
+}
+
+export function decodificarVu(v: VuDatos): { fps: number; n: number; datos: Int8Array } {
+  const bin = atob(v.datos || '')
+  const datos = new Int8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) datos[i] = (bin.charCodeAt(i) << 24) >> 24
+  return { fps: v.fps, n: v.n, datos }
 }
 
 export function fmt(s: number, dec = false): string {
@@ -83,4 +90,17 @@ export function normalizarCortes(c: { ini_s: number; fin_s: number }[]): { ini_s
     else out.push(x)
   }
   return out
+}
+
+/** Rango de corte sugerido para convertir la canción en Quick Hitter (versión corta). */
+export function rangoQuickHitter(ed: Edicion, an: Analisis): { ini_s: number; fin_s: number } | null {
+  const fin = ed.acapela.enabled && ed.acapela.start_s !== null ? ed.acapela.start_s : an.duracion_s
+  const ini = an.quick_hitter?.ini_s ?? snapBar(an, ed.song.start_s + 16 * T4(an))
+  if (fin - ini < Math.max(8, 6 * T4(an))) return null
+  return { ini_s: ini, fin_s: fin }
+}
+
+export function esQuickHitter(ed: Edicion, an: Analisis): boolean {
+  const iniObj = an.quick_hitter?.ini_s ?? snapBar(an, ed.song.start_s + 16 * T4(an))
+  return (ed.cortes ?? []).some((c) => Math.abs(c.ini_s - iniObj) < 0.6 && c.fin_s - c.ini_s > 4)
 }
