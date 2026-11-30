@@ -17,6 +17,9 @@ extraResources:
       - '!**/__pycache__/**'
   - from: resources/uv
     to: uv
+  - from: resources/bin
+    to: bin
+    filter: ['**/*']
 afterPack: scripts/after-pack.cjs
 mac:
   category: public.app-category.music

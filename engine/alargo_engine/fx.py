@@ -95,7 +95,7 @@ PRESETS["epico"] = _preset(
      "impacto": {"nivel_db": -7}, "caida_graves": {"nivel_db": -7}, "eco": {"division": 0.75, "mezcla_db": -7}},
 )
 
-FX_BASE = copy.deepcopy(PRESETS["suave"])
+FX_BASE = copy.deepcopy(FX_APAGADO)
 
 
 # ----------------------------------------------------------------------------- utilidades

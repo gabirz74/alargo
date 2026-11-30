@@ -1,11 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
+import { join, extname, dirname } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomBytes } from 'node:crypto'
 import { motorEditor } from './engine'
 import { dirs } from './paths'
 import * as proy from './projects'
 import { guardarAjustes, leerAjustes, type Ajustes } from './settings'
 import { desinstalarMotor, descargarModelos, estadoMotor, instalarMotor } from './setup'
+import { parsearEnlaceSpotify, metadatosSpotify, consultas, elegirMejorResultado } from './spotifytrack'
+import { buscarEnYoutube, descargarAudio, borrarTmp } from './ytdlp'
 
 const aTodas = (canal: string, dato: unknown): void => {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(canal, dato)
@@ -72,6 +76,82 @@ export function registrarIpc(): void {
   })
   ipcMain.handle('proy:renombrar', (_e, id: string, t: string, a: string) => proy.renombrar(id, t, a))
 
+  // Descarga una canción de Spotify (solo track individual), la analiza y borra el temporal.
+  ipcMain.handle('proy:desde-spotify', async (_e, enlace: string) => {
+    const aviso = (d: unknown): void => aTodas('spotify:estado', d)
+    let dirTmp: string | null = null
+    try {
+      // 1. Validar el enlace (solo canciones individuales)
+      const id = parsearEnlaceSpotify(enlace)
+
+      // 2. Metadatos desde Spotify
+      aviso({ fase: 'buscando', mensaje: 'Buscando la canción en Spotify…' })
+      const pista = await metadatosSpotify(id)
+
+      // 3. Buscar la mejor coincidencia en YouTube
+      let ytUrl: string | null = null
+      for (const q of consultas(pista)) {
+        aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» en YouTube…` })
+        const resultados = await buscarEnYoutube(q, 8)
+        ytUrl = elegirMejorResultado(resultados, pista)
+        if (ytUrl) break
+      }
+      if (!ytUrl) throw new Error('No se encontró una coincidencia fiable de esta canción en YouTube.')
+
+      // 4. Descargar a un directorio temporal del sistema
+      dirTmp = join(tmpdir(), `alargo-spotify-${randomBytes(4).toString('hex')}`)
+      aviso({ fase: 'descargando', mensaje: 'Descargando el audio…', progreso: 0 })
+      const tmpAudio = await descargarAudio(ytUrl, dirTmp, (p) => aviso({ fase: 'descargando', mensaje: 'Descargando el audio…', progreso: p }))
+
+      // 5. Renombrar el archivo con artista - título para que la biblioteca lo parsee
+      const ext = extname(tmpAudio).toLowerCase()
+      const artista = pista.artistas[0] ?? ''
+      const nombre = (artista ? `${artista} - ${pista.titulo}` : pista.titulo).replace(/[\\/:*?"<>|]/g, '_')
+      const tmpFinal = join(dirTmp, `${nombre}${ext}`)
+      if (tmpFinal !== tmpAudio) renameSync(tmpAudio, tmpFinal)
+
+      // 6. Crear el proyecto (arranca el análisis)
+      const creados = proy.crear([tmpFinal], leerAjustes().calidad)
+      if (creados.length === 0) throw new Error('No se pudo crear el proyecto a partir de la descarga.')
+      const p = creados[0]
+
+      // 6b. Descargar la portada de Spotify al proyecto (el audio de YouTube no la trae incrustada)
+      if (pista.portadaUrl) {
+        try {
+          const r = await fetch(pista.portadaUrl, { signal: AbortSignal.timeout(15000) })
+          if (r.ok) {
+            const buf = Buffer.from(await r.arrayBuffer())
+            if (buf.length > 0) {
+              const dirPistas = join(proy.dirProyecto(p.id), 'pistas')
+              mkdirSync(dirPistas, { recursive: true })
+              writeFileSync(join(dirPistas, 'portada.jpg'), buf)
+            }
+          }
+        } catch {
+          /* sin portada: no es fatal */
+        }
+      }
+
+      // 7. Borrar el temporal cuando el análisis termine (o falle, o se borre el proyecto)
+      const dir = dirTmp
+      const darseDeBaja = proy.alCambiarProyecto((ev) => {
+        if (ev.id !== p.id) return
+        if (ev.estado === 'listo' || ev.estado === 'error') {
+          darseDeBaja()
+          void borrarTmp(dir)
+        }
+      })
+
+      aviso({ fase: 'listo' })
+      return { ok: true, id: p.id }
+    } catch (e: any) {
+      if (dirTmp) void borrarTmp(dirTmp)
+      const msg = e.message === 'Cancelado' ? 'Descarga cancelada' : (e.message as string)
+      aviso({ fase: 'error', error: msg })
+      return { ok: false, error: msg }
+    }
+  })
+
   ipcMain.handle('proy:abrir', async (_e, id: string) => {
     const r = await motorEditor().pedir('open', { proyecto: proy.dirProyecto(id) })
     return r
@@ -121,6 +201,12 @@ export function registrarIpc(): void {
         })
         if (r.canceled || !r.filePath) return { cancelado: true }
         destino = r.filePath
+        // recordar la última carpeta usada
+        try {
+          guardarAjustes({ carpetaSalida: dirname(destino) })
+        } catch {
+          /* sin permisos: se ignora */
+        }
       } else {
         mkdirSync(aj.carpetaSalida, { recursive: true })
         destino = join(aj.carpetaSalida, `${nombre}.${ext}`)

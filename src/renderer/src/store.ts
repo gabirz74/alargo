@@ -404,6 +404,8 @@ export const useStore = create<Store>((set, get) => ({
     if (!a) return
     const T = a.analisis.grid.T
     get().cambiar((e) => {
+      // si la intro no tiene trozo propio, se fija ahora el origen para que el bloque no se desplace al mover la entrada
+      if (e.intro.fuente_s === null || e.intro.fuente_s === undefined) e.intro.fuente_s = e.intro.start_s
       const d = nuevoR - e.song.start_s
       e.intro.start_s += Math.round(d / T) * T   // el golpe acompaña a la entrada, para que la intro no cambie de longitud
       e.song.start_s = nuevoR

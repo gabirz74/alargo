@@ -1,0 +1,120 @@
+// Envuelve el binario yt-dlp: búsqueda en YouTube y descarga de audio.
+import { app } from 'electron'
+import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+
+function ytdlpBin(): string {
+  const plat = `${process.platform}-${process.arch}`
+  const exe = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+  return app.isPackaged
+    ? join(process.resourcesPath, 'bin', plat, exe)
+    : join(app.getAppPath(), 'resources', 'bin', plat, exe)
+}
+
+let listo = false
+function preparar(): void {
+  if (listo) return
+  const bin = ytdlpBin()
+  if (!existsSync(bin)) return
+  try { chmodSync(bin, 0o755) } catch { /* ya tiene permisos */ }
+  if (process.platform === 'darwin') {
+    spawnSync('xattr', ['-d', 'com.apple.quarantine', bin], { stdio: 'ignore' })
+  }
+  listo = true
+}
+
+function ejecutar(args: string[], signal?: AbortSignal): Promise<string> {
+  preparar()
+  return new Promise((resolve, reject) => {
+    const bin = ytdlpBin()
+    if (!existsSync(bin)) {
+      return reject(new Error('yt-dlp no está instalado. Ejecuta npm run fetch-tools antes de distribuir.'))
+    }
+    const proc = spawn(bin, args, { windowsHide: true })
+    if (signal) {
+      const parar = (): void => { proc.kill() }
+      signal.addEventListener('abort', parar, { once: true })
+    }
+    const trozos: Buffer[] = []
+    proc.stdout.on('data', (d: Buffer) => trozos.push(d))
+    const errTrozos: string[] = []
+    proc.stderr.on('data', (d: Buffer) => errTrozos.push(d.toString()))
+    proc.on('close', (code) => {
+      if (signal?.aborted) return reject(new Error('Cancelado'))
+      if (code !== 0) {
+        const msg = errTrozos.join('').trim() || `yt-dlp terminó con código ${code}`
+        return reject(new Error(msg.slice(-300)))
+      }
+      resolve(Buffer.concat(trozos).toString('utf8'))
+    })
+    proc.on('error', reject)
+  })
+}
+
+/** Busca en YouTube con yt-dlp y devuelve los resultados como JSON bruto. */
+export async function buscarEnYoutube(consulta: string, n = 8, signal?: AbortSignal): Promise<Record<string, unknown>[]> {
+  const salida = await ejecutar(
+    ['--ignore-config', '--no-warnings', '-q', '--flat-playlist', '-j', `ytsearch${n}:${consulta}`],
+    signal
+  )
+  return salida.trim().split('\n').filter(Boolean).flatMap((l) => {
+    try { return [JSON.parse(l) as Record<string, unknown>] } catch { return [] }
+  })
+}
+
+/** Descarga el mejor audio disponible a un directorio temporal. Devuelve la ruta del archivo. */
+export async function descargarAudio(
+  url: string,
+  dirTmp: string,
+  onProgreso: (p: number) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  preparar()
+  mkdirSync(dirTmp, { recursive: true })
+  const bin = ytdlpBin()
+  if (!existsSync(bin)) throw new Error('yt-dlp no está instalado. Ejecuta npm run fetch-tools antes de distribuir.')
+
+  await new Promise<void>((resolve, reject) => {
+    const args = [
+      '--ignore-config', '--no-warnings',
+      '--no-playlist', '--socket-timeout', '20',
+      '-f', 'bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio',
+      '--newline', '--progress',
+      '--progress-template', 'download:PCT %(progress._percent_str)s',
+      '-P', dirTmp, '-o', 'audio.%(ext)s',
+      url
+    ]
+    const proc = spawn(bin, args, { windowsHide: true })
+    if (signal) {
+      const parar = (): void => { proc.kill(); reject(new Error('Cancelado')) }
+      signal.addEventListener('abort', parar, { once: true })
+    }
+    proc.stdout.on('data', (d: Buffer) => {
+      const linea = d.toString()
+      if (linea.startsWith('download:PCT')) {
+        const m = linea.match(/([\d.]+)%/)
+        if (m) onProgreso(parseFloat(m[1]) / 100)
+      }
+    })
+    const errTrozos: string[] = []
+    proc.stderr.on('data', (d: Buffer) => errTrozos.push(d.toString()))
+    proc.on('close', (code) => {
+      if (signal?.aborted) return
+      if (code !== 0) return reject(new Error((errTrozos.join('').trim() || `yt-dlp terminó con código ${code}`).slice(-300)))
+      resolve()
+    })
+    proc.on('error', reject)
+  })
+
+  const archivos = readdirSync(dirTmp)
+  const audio = archivos.find((f) => f.startsWith('audio.'))
+  if (!audio) throw new Error('No se descargó ningún archivo de audio')
+  return join(dirTmp, audio)
+}
+
+/** Borra un directorio temporal (sin lanzar errores). */
+export async function borrarTmp(dir: string): Promise<void> {
+  try { await rm(dir, { recursive: true, force: true }) } catch { /* nada */ }
+}

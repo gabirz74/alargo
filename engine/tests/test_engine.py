@@ -181,8 +181,11 @@ class Efectos(unittest.TestCase):
         self.assertLessEqual(b[hf].sum(), a[hf].sum() + 1e-6)
 
     def test_sin_acapela_avisa(self):
+        from alargo_engine import fx
         S, an = sintetico()
-        _, info = render.render(S, an, edicion(acapela=dict(enabled=False)))
+        # activa un efecto de salida explícitamente para que el motor avise de que no hay acapela
+        ed = edicion(acapela=dict(enabled=False), fx=dict(salida=dict(reverb=dict(on=True))))
+        _, info = render.render(S, an, ed)
         self.assertIn("fx_salida_sin_acapela", info["avisos"])
 
 

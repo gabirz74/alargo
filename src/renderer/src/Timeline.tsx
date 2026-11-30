@@ -207,10 +207,14 @@ export function Timeline(): JSX.Element {
             ini: r.ini,
             fin: r.fin,
             pps: r.pps,
-            original: decodificarPicos(r.original),
-            voz: decodificarPicos(r.voz),
-            inst: decodificarPicos(r.inst),
-            bandas: { bajos: decodificarPicos(r.bandas.bajos), medios: decodificarPicos(r.bandas.medios), altos: decodificarPicos(r.bandas.altos) }
+            original: { ...decodificarPicos(r.original), ini: r.ini },
+            voz: { ...decodificarPicos(r.voz), ini: r.ini },
+            inst: { ...decodificarPicos(r.inst), ini: r.ini },
+            bandas: {
+              bajos: { ...decodificarPicos(r.bandas.bajos), ini: r.ini },
+              medios: { ...decodificarPicos(r.bandas.medios), ini: r.ini },
+              altos: { ...decodificarPicos(r.bandas.altos), ini: r.ini }
+            }
           }
           sucio.current = true
         })

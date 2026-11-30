@@ -1,7 +1,7 @@
 {
   "name": "alargo",
   "productName": "Alargo",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Crea versiones extended de tus canciones: intro instrumental con ritmo y final en acapela, con control total.",
   "author": "gabirz74",
   "license": "MIT",
@@ -13,9 +13,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:engine": "python -m unittest discover -s engine/tests -p \"test_*.py\"",
     "fetch-uv": "node scripts/fetch-uv.mjs",
-    "dist:mac:arm64": "node scripts/fetch-uv.mjs darwin arm64 && electron-vite build && electron-builder --mac --arm64 --publish never",
-    "dist:mac:x64": "node scripts/fetch-uv.mjs darwin x64 && electron-vite build && electron-builder --mac --x64 --publish never",
-    "dist:win": "node scripts/fetch-uv.mjs win32 x64 && electron-vite build && electron-builder --win --x64 --publish never"
+    "fetch-tools": "node scripts/fetch-tools.mjs",
+    "dist:mac:arm64": "node scripts/fetch-uv.mjs darwin arm64 && node scripts/fetch-tools.mjs darwin arm64 && electron-vite build && electron-builder --mac --arm64 --publish never",
+    "dist:mac:x64": "node scripts/fetch-uv.mjs darwin x64 && node scripts/fetch-tools.mjs darwin x64 && electron-vite build && electron-builder --mac --x64 --publish never",
+    "dist:win": "node scripts/fetch-uv.mjs win32 x64 && node scripts/fetch-tools.mjs win32 x64 && electron-vite build && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

@@ -107,7 +107,6 @@ function Transporte(): JSX.Element {
             <Interruptor etiqueta="Oír el efecto al cambiar algo" valor={auto} onChange={setAuto} />
             <BtnIcono n="teclado" titulo="Atajos de teclado (?)" onClick={() => setMostrarAtajos(true)} />
           </div>
-          <p className="text-right text-[12px] leading-snug text-faint">Cuando mueves un ajuste, suena solo el trozo que has cambiado, sin que tengas que buscarlo.</p>
         </div>
         {preview.renderizando && <span className="pulso text-[12px] text-faint">Actualizando…</span>}
       </div>
@@ -246,6 +245,7 @@ export function Editor(): JSX.Element {
   const { abierto, cerrar, deshacer, rehacer, restablecer, preview, exportar, exportando, ajustes, info } = useStore()
   const mac = info?.plataforma === 'darwin'
   const [panel, setPanel] = useState(true)
+  const [menuAbierto, setMenuAbierto] = useState(false)
   const refAbierto = useRef(abierto)
   refAbierto.current = abierto
 
@@ -370,9 +370,17 @@ export function Editor(): JSX.Element {
         <div className="flex-1" />
         <BtnIcono n="deshacer" titulo="Deshacer (Cmd/Ctrl+Z)" onClick={deshacer} disabled={!d.length} />
         <BtnIcono n="rehacer" titulo="Rehacer (Cmd/Ctrl+Mayús+Z)" onClick={rehacer} disabled={!r.length} />
-        <Btn variante="fantasma" tam="sm" icono="repetir" onClick={restablecer} titulo="Deshace todos tus cambios y vuelve a la propuesta de la IA">
-          Volver a la propuesta de la IA
-        </Btn>
+        <div className="relative">
+          <BtnIcono n="puntos" titulo="Más opciones" onClick={() => setMenuAbierto((v) => !v)} />
+          {menuAbierto && (
+            <div className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl" onMouseLeave={() => setMenuAbierto(false)}>
+              <button type="button" className="no-drag flex w-full items-center gap-2 px-4 py-2 text-[13px] hover:bg-sunken" onClick={() => { restablecer(); setMenuAbierto(false) }}>
+                <Icono n="repetir" size={15} />
+                Volver a la propuesta de la IA
+              </button>
+            </div>
+          )}
+        </div>
         <Btn variante="primario" icono="bajar" className="ml-2" disabled={exportando.activo || !preview.info} onClick={() => void exportar()} titulo="Exportar (Cmd/Ctrl+E)">
           {exportando.activo ? 'Exportando…' : `Exportar ${ajustes?.formato.toUpperCase() ?? ''}`}
         </Btn>
@@ -397,11 +405,6 @@ export function Editor(): JSX.Element {
               <span>{NOMBRE_AVISO[a] ?? a}</span>
             </div>
           ))}
-          {!useStore.getState().guiaVista && (
-            <button type="button" onClick={() => { localStorage.setItem('alargo-guia', '1'); useStore.setState({ guiaVista: true }) }} className="no-drag self-start px-1 text-[12px] text-faint underline underline-offset-4 hover:text-ink">
-              Mostrar la guía otra vez
-            </button>
-          )}
         </section>
         {panel && (
           <aside className="w-[372px] shrink-0 overflow-y-auto rounded-3xl bg-surface px-5 py-1">
@@ -446,7 +449,7 @@ function BarraVista({ panel, setPanel }: { panel: boolean; setPanel: (v: boolean
           Todo
         </button>
         <button type="button" aria-pressed={alto > 1} title="Pistas más altas para ver mejor la onda" onClick={() => setVista({ alto: alto > 1 ? 1 : 1.7 })} className={`no-drag h-7 rounded-lg px-2.5 transition ${alto > 1 ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
-          Altas
+          Pistas grandes
         </button>
         <button type="button" aria-pressed={!panel} title="Oculta el panel de ajustes para tener la línea de tiempo a todo el ancho (P)" onClick={() => setPanel(!panel)} className={`no-drag h-7 rounded-lg px-2.5 transition ${!panel ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
           {panel ? 'Ocultar panel' : 'Mostrar panel'}

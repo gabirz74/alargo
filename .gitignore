@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 resources/uv/
+resources/bin/
 __pycache__/
 *.pyc
 .DS_Store

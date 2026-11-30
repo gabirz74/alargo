@@ -6,28 +6,27 @@ Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
 
 ## Cómo funciona
 
-1. **Suelta una canción** (MP3, WAV, FLAC, M4A, OGG…). Puedes soltar varias: se analizan en cola.
+1. **Suelta una canción** (MP3, WAV, FLAC, M4A, OGG…) o **pega el enlace de una canción de Spotify**: la descarga de forma temporal con su portada, la analiza automáticamente y elimina el audio temporal al terminar. Puedes analizar archivos locales en cola.
 2. Alargo la **analiza**:
    - separa la voz, la batería, el bajo y el resto con modelos locales (BS-Roformer y Demucs);
    - detecta el tempo y coloca una rejilla de compases con precisión de milisegundos;
    - encuentra dónde entra cada frase cantada y qué estribillo se repite (el último será la acapela).
-3. Te propone un extended (la **sugerencia IA**) y lo **escuchas al momento**.
+3. Te propone un extended (la **sugerencia IA**, sin efectos aplicados por defecto) y lo **escuchas al momento**.
 4. Lo ajustas todo a tu gusto: arrastra marcadores en la línea de tiempo o usa los controles. Escucha cada empalme por separado.
-5. **Exportas** a MP3, WAV o FLAC, con etiquetas (título, artista y BPM) y la **portada** de la canción original (igual, con una franja «EXTENDED» o sin ella).
+5. **Exportas** a MP3, WAV o FLAC, recordando la última carpeta usada, con etiquetas (título, artista y BPM) y la **portada** de la canción original (igual, con una franja «EXTENDED» o sin ella).
 
 ## Qué puedes personalizar
 
 | Zona | Controles |
 | --- | --- |
-| Intro | activar/desactivar · sonido (instrumental completo, solo batería, batería y bajo) · duración (4–16 compases) · bucle de 1/2/4 compases · trozo que suena (arrastrable, elegido con el ratón o entre las melodías que más se repiten) · mezcla por capas (batería, bajo, melodía y voz de adelanto de partes distintas) · volumen automático o manual · entrada suave · compás extra automático o manual |
-| Entrada de la canción | dónde retoma la canción (arrastrable) · ajuste fino de ±10 ms y ±1 tiempo · entradas de voz detectadas |
+| Intro | activar/desactivar · sonido (instrumental completo, solo batería, batería y bajo) · duración (4–16 compases) · bucle de 1/2/4 compases · trozo que suena (arrastrable, elegido con el ratón o entre las melodías que más se repiten) · enlace corte o desvanecimiento · mezcla por capas (batería, bajo, melodía y voz de adelanto de partes distintas) · volumen automático o manual · entrada suave · compás extra automático |
+| Entrada de la canción | dónde retoma la canción (arrastrable) · ajuste fino de ±1 tiempo · entradas de voz detectadas |
 | Cortar partes | quita cualquier trozo de tu extended ya montado (intro, canción o acapela) marcándolo con el ratón en la pista de abajo, o los huecos sin sonido con un clic; con horas exactas editables |
-| Acapela final | activar/desactivar · posición (arrastrable, de compás en compás) · estribillos detectados · duración (4/8/16/32 compases) · volumen · cuánto tarda en apagarse el instrumental · fundido final |
-| Línea de tiempo | rejilla de tiempos estilo DJ (primer tiempo de cada compás en rojo) · onda por voz o por frecuencias (graves, medios, agudos) · minimapa · zoom hasta el milisegundo · imán Auto / Compás / Tiempo / Libre (Alt = libre) · hora exacta editable · seguir el cursor opcional · pistas altas · panel ocultable |
-| Ritmo | tempo detectado · afinado de la rejilla en milisegundos · desplazar la rejilla un tiempo |
-| Efectos de DJ | estilos Sin efectos / Suave / Intenso / Épico (reggaetón y club) y cada efecto por separado. Entrada: filtro que se abre, crescendo, bombo extra, bombeo, subida de ruido, platillo invertido, sirena, tartamudeo, freno de vinilo, silencio antes de la voz, redoble de caja, golpe de entrada, caída de graves, más batería. Antes de la acapela (acaban justo donde entra ella): canción que se apaga, subida de ruido, platillo invertido, sirena, redoble, silencio, freno de vinilo, tartamudeo, eco, golpe y caída de graves. Salida: eco, reverb, filtro que se cierra, batería de fondo, voz cortada al ritmo, freno de vinilo, golpe final |
-| Sonido | fundido en las uniones (0–100 ms) · limitador suave |
-| General | deshacer/rehacer · volver a la sugerencia IA · zoom · previsualización fiel (lo que oyes es lo que exportas) |
+| Acapela final y transición | activar/desactivar · posición (arrastrable, de compás en compás) · estribillos detectados · duración (4/8/16/32 compases) · volumen · cuánto tarda en apagarse el instrumental · fundido final · efectos de transición antes de la acapela (estilos Sin efecto / Suave / Intenso / Épico o efectos añadidos a demanda) |
+| Línea de tiempo | rejilla de tiempos estilo DJ (primer tiempo de cada compás en rojo) · onda por voz o por frecuencias (graves, medios, agudos) · minimapa · zoom hasta el milisegundo · imán Auto / Compás / Tiempo / Libre (Alt = libre) · seguir el cursor opcional · pistas grandes · panel ocultable |
+| Efectos de DJ | sin efectos por defecto al analizar · estilos Suave / Intenso / Épico o añadir efectos a demanda en entrada, transición y salida |
+| Exportación y avanzado | formato (MP3, WAV, FLAC) · portada (con marca EXTENDED, igual o sin portada) · recuerda última carpeta · opciones avanzadas (afinado de rejilla, fundido en uniones y limitador suave) |
+| General | deshacer/rehacer · volver a la sugerencia IA (menú `···`) · zoom · previsualización fiel (lo que oyes es lo que exportas) |
 
 ## Primer arranque y espacio en disco
 

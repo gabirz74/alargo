@@ -28,7 +28,8 @@ const RUTAS: Record<string, string> = {
   volumen: 'M4 10v4h4l5 4V6l-5 4zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11',
   silencio: 'M4 10v4h4l5 4V6l-5 4zM17 9l4 6M21 9l-4 6',
   teclado: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8',
-  ayuda: 'M9.5 9a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.01'
+  ayuda: 'M9.5 9a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.01',
+  puntos: 'M5 12h.01M12 12h.01M19 12h.01'
 }
 
 export function Icono({ n, size = 18, className = '', trazo = 1.7 }: { n: keyof typeof RUTAS | string; size?: number; className?: string; trazo?: number }): JSX.Element {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store'
 import type { Proyecto } from './types'
 import { Barra, Btn, BtnIcono, Icono, Segmentado } from './ui'
@@ -89,10 +89,90 @@ function Soltar({ compacto }: { compacto?: boolean }): JSX.Element {
         </button>
       </div>
       <p className="mt-6 text-[12px] text-faint">MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.</p>
+      <EntradaSpotify />
     </div>
   )
 }
 
+type EstadoSpotify = { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string }
+
+function EntradaSpotify(): JSX.Element {
+  const [abierto, setAbierto] = useState(false)
+  const [enlace, setEnlace] = useState('')
+  const [estado, setEstado] = useState<EstadoSpotify | null>(null)
+  const [activo, setActivo] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const desuscribir = window.api.proyectos.alEstadoSpotify((d: EstadoSpotify) => {
+      setEstado(d)
+      if (d.fase === 'listo') {
+        setActivo(false)
+        setEnlace('')
+        window.setTimeout(() => { setEstado(null); setAbierto(false) }, 1500)
+      } else if (d.fase === 'error') {
+        setActivo(false)
+      }
+    })
+    return desuscribir
+  }, [])
+
+  useEffect(() => {
+    if (abierto) window.setTimeout(() => inputRef.current?.focus(), 50)
+  }, [abierto])
+
+  const enviar = (): void => {
+    const url = enlace.trim()
+    if (!url || activo) return
+    setActivo(true)
+    setEstado(null)
+    void window.api.proyectos.desdeSpotify(url)
+  }
+
+  const faseMensaje = (): string => {
+    if (!estado) return ''
+    if (estado.fase === 'listo') return '✓ Descargado, analizando…'
+    if (estado.fase === 'error') return estado.error ?? 'Error desconocido'
+    if (estado.fase === 'descargando' && estado.progreso != null) return `Descargando… ${Math.round(estado.progreso * 100)} %`
+    return estado.mensaje ?? ''
+  }
+
+  if (!abierto) {
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className="no-drag mt-4 text-[13px] text-soft underline-offset-4 hover:text-ink hover:underline">
+        O pega un enlace de Spotify
+      </button>
+    )
+  }
+
+  return (
+    <div className="mt-5 w-full max-w-[480px]">
+      <div className="flex gap-2">
+        <input
+          ref={inputRef}
+          type="text"
+          value={enlace}
+          onChange={(e) => setEnlace(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && enviar()}
+          disabled={activo}
+          placeholder="https://open.spotify.com/track/…"
+          className="no-drag min-w-0 flex-1 rounded-xl border border-line bg-sunken px-3 py-2 text-[13px] outline-none focus:border-accent disabled:opacity-60"
+        />
+        <Btn variante="primario" tam="sm" onClick={enviar} disabled={!enlace.trim() || activo}>
+          {activo ? '…' : 'Descargar'}
+        </Btn>
+        {!activo && (
+          <BtnIcono n="cerrar" titulo="Cerrar" onClick={() => { setAbierto(false); setEnlace(''); setEstado(null) }} />
+        )}
+      </div>
+      {estado && (
+        <p className={`mt-2 text-[12px] ${estado.fase === 'error' ? 'text-danger' : estado.fase === 'listo' ? 'text-accent' : 'text-soft'}`}>
+          {faseMensaje()}
+        </p>
+      )}
+    </div>
+  )
+}
 
 const PASOS_ALTA = [
   { t: 'Preparar el audio', d: 'Se convierte la canción a un formato de trabajo.' },

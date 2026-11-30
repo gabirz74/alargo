@@ -89,7 +89,7 @@ export type Edicion = {
 }
 
 export type PicosCrudos = { pps: number; n: number; escala: number; datos: string }
-export type Picos = { pps: number; n: number; escala: number; datos: Int8Array }
+export type Picos = { pps: number; n: number; escala: number; datos: Int8Array; ini?: number }
 
 export type Analisis = {
   titulo: string
