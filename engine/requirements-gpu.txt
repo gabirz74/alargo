@@ -1,0 +1,12 @@
+# Dependencias del motor con aceleración NVIDIA CUDA en Windows
+audio-separator[gpu]==0.48.0
+librosa
+soundfile
+numpy
+scipy
+pyloudnorm
+mutagen
+imageio-ffmpeg
+audioread
+beat_this @ https://github.com/CPJKU/beat_this/archive/refs/tags/v1.1.0.zip
+pillow

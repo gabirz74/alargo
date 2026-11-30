@@ -33,6 +33,20 @@ export function Ajustes(): JSX.Element {
             <Fila etiqueta="Modelo de voz" ayuda="Alta usa BS-Roformer (la mejor separación). Rápida usa solo Demucs.">
               <Segmentado valor={ajustes.calidad} opciones={[{ v: 'alta', t: 'Alta' }, { v: 'rapida', t: 'Rápida' }]} onChange={(v) => void guardarAjustes({ calidad: v })} />
             </Fila>
+            {info?.hardware && (
+              <Fila
+                etiqueta="Tu equipo y aceleración"
+                ayuda={`${info.hardware.gpu ?? info.hardware.cpu} · ${info.hardware.ramGb} GB RAM · Alta: ${info.hardware.tiempoEstimadoAlta} · Rápida: ${info.hardware.tiempoEstimadoRapida}`}
+              >
+                <span className="text-[13px] font-medium text-soft">
+                  {motor?.aceleracionActual === 'cuda'
+                    ? 'GPU NVIDIA (CUDA)'
+                    : motor?.aceleracionActual === 'mps'
+                      ? 'Chip Apple (MPS)'
+                      : info.hardware.aceleracion}
+                </span>
+              </Fila>
+            )}
             {faltaAlta && (
               <div className="flex items-center justify-between gap-4 border-t border-line py-3">
                 <span className="text-[13px] text-soft">El modelo de alta calidad no está descargado (610 MB).</span>

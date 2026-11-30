@@ -19,25 +19,39 @@ export function Cabecera({ derecha }: { derecha?: React.ReactNode }): JSX.Elemen
 }
 
 function Instalador(): JSX.Element {
-  const { motor, instalacion, instalar, ajustes } = useStore()
-  const [calidad, setCalidad] = useState<'alta' | 'rapida'>(ajustes?.calidad ?? 'alta')
+  const { motor, instalacion, instalar, ajustes, info } = useStore()
+  const hw = info?.hardware
+  const [calidad, setCalidad] = useState<'alta' | 'rapida'>(ajustes?.calidad ?? hw?.calidadRecomendada ?? 'alta')
   const activa = instalacion?.activa
+  const rec = hw?.calidadRecomendada
   return (
     <div className="mx-auto w-full max-w-[640px] rounded-3xl bg-surface p-10 shadow-[0_1px_0_var(--line)]">
       <h1 className="display text-[30px] font-bold leading-tight">Antes de empezar</h1>
       <p className="mt-3 max-w-[52ch] text-[15px] text-soft">
         Alargo trabaja con modelos de inteligencia artificial que se ejecutan en tu ordenador. Hay que descargarlos una sola vez; después funciona sin internet y sin límites.
       </p>
-      <div className="mt-7 flex flex-col gap-3">
+      {hw && (
+        <div className="mt-5 rounded-2xl bg-sunken px-4 py-3 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-ink">{hw.aceleracion}</span>
+            <span className="text-soft">{hw.gpu ? `${hw.gpu}${hw.vramMb ? ` · ${Math.round(hw.vramMb / 1024)} GB VRAM` : ''}` : hw.cpu} · {hw.ramGb} GB RAM</span>
+          </div>
+          {hw.aviso && <p className="mt-1.5 text-[12px] leading-snug text-soft">{hw.aviso}</p>}
+        </div>
+      )}
+      <div className="mt-6 flex flex-col gap-3">
         {([
-          ['alta', 'Alta calidad', 'Separa la voz con el mejor modelo disponible. Tarda más por canción.', '2,3 GB'],
-          ['rapida', 'Rápida', 'Muy buena calidad y bastante más veloz, sobre todo en ordenadores sin tarjeta gráfica.', '1,7 GB']
+          ['alta', 'Alta calidad', `Separa la voz con el mejor modelo disponible (BS-Roformer).${hw ? ` ${hw.tiempoEstimadoAlta}.` : ''}`, '2,1 GB'],
+          ['rapida', 'Rápida', `Muy buena calidad y mucho más veloz.${hw ? ` ${hw.tiempoEstimadoRapida}.` : ''}`, '1,5 GB']
         ] as const).map(([v, t, d, peso]) => (
           <button key={v} type="button" disabled={activa} onClick={() => setCalidad(v)} className={`flex items-start gap-4 rounded-2xl border p-4 text-left transition-colors ${calidad === v ? 'border-accent bg-accent-soft' : 'border-line hover:border-faint'}`}>
             <span className={`mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${calidad === v ? 'border-accent' : 'border-faint'}`}>{calidad === v && <span className="h-2 w-2 rounded-full bg-accent" />}</span>
             <span className="flex-1">
-              <span className="block font-semibold">{t}</span>
-              <span className="block text-[13px] text-soft">{d}</span>
+              <span className="flex items-center gap-2 font-semibold">
+                {t}
+                {rec === v && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">Recomendada para tu equipo</span>}
+              </span>
+              <span className="mt-0.5 block text-[13px] text-soft">{d}</span>
             </span>
             <span className="num text-[13px] text-soft">{peso}</span>
           </button>

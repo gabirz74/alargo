@@ -1,17 +1,18 @@
 """Separación de pistas con modelos locales (audio-separator): BS-Roformer (voz) y Demucs (batería, bajo, resto)."""
 import os
+import sys
 
 from .common import models_dir
 
 ROFORMER = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
-DEMUCS = "htdemucs_ft.yaml"
+DEMUCS = "htdemucs.yaml"
 BEAT_THIS_URL = "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"
 BEAT_THIS_FILE = "beat_this-final0.ckpt"
 
 # nombre -> (archivos que deben existir, tamaño aproximado en MB)
 MODELOS = {
     "beat_this": ([BEAT_THIS_FILE], 78),
-    "demucs": (["htdemucs_ft.yaml", "f7e0c4bc-ba3fe64a.th", "d12395a8-e57c48e6.th", "92cfc3b6-ef3bcb9c.th", "04573f0d-f3cf25b2.th"], 320),
+    "demucs": (["htdemucs.yaml", "955717e8-8726e21a.th"], 85),
     "roformer": ([ROFORMER, ROFORMER.replace(".ckpt", ".yaml")], 610),
 }
 
@@ -29,7 +30,7 @@ def modelos_necesarios(calidad):
 
 
 _prog = None
-_barras = {"n": 1, "i": 0}   # barras tqdm esperadas en la etapa actual (Demucs 'ft' usa 4 modelos, uno tras otro) y cuántas van
+_barras = {"n": 1, "i": 0}
 
 
 def instalar_progreso(prog):
@@ -68,11 +69,35 @@ def instalar_progreso(prog):
     std.tqdm._alargo = True
 
 
+def _dispositivo_gpu():
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def _separador(dir_salida):
     from audio_separator.separator import Separator
 
-    return Separator(output_dir=dir_salida, output_format="WAV", normalization_threshold=1.0,
-                     model_file_dir=models_dir(), log_level=40)
+    dev = _dispositivo_gpu()
+    # En GPU (CUDA/MPS) el batching acelera Roformer; en CUDA autocast usa FP16 de forma segura.
+    # Demucs con shifts=0 (1 pasada) + htdemucs (1 modelo) es ~8x más rápido que htdemucs_ft con shifts=2.
+    batch = 4 if dev in ("cuda", "mps") else 1
+    sep = Separator(
+        output_dir=dir_salida,
+        output_format="WAV",
+        normalization_threshold=1.0,
+        model_file_dir=models_dir(),
+        log_level=40,
+        use_autocast=(dev == "cuda"),
+        demucs_params={"segment_size": "Default", "shifts": 0, "overlap": 0.25, "segments_enabled": True},
+        mdxc_params={"segment_size": 256, "override_model_segment_size": False, "batch_size": batch, "overlap": 2, "pitch_shift": 0},
+    )
+    print(f"[alargo] separator device={getattr(sep, 'torch_device', dev)} autocast={dev == 'cuda'}", file=sys.stderr, flush=True)
+    return sep
 
 
 def descargar_beat_this(prog=None):
@@ -126,8 +151,8 @@ def separar(wav, dir_trabajo, calidad, prog):
             res[v] = p
 
     if calidad == "alta":
-        pasada(DEMUCS, {"Drums": "drums", "Bass": "bass", "Other": "other", "Vocals": "voz_demucs"}, 0.04, 0.2, "Separando el ritmo", 4)
-        pasada(ROFORMER, {"Vocals": "voz_roformer", "Instrumental": "inst_roformer"}, 0.24, 0.56, "Separando la voz")
+        pasada(DEMUCS, {"Drums": "drums", "Bass": "bass", "Other": "other", "Vocals": "voz_demucs"}, 0.04, 0.2, "Separando el ritmo", 1)
+        pasada(ROFORMER, {"Vocals": "voz_roformer", "Instrumental": "inst_roformer"}, 0.24, 0.56, "Separando la voz", 1)
     else:
-        pasada(DEMUCS, {"Drums": "drums", "Bass": "bass", "Other": "other", "Vocals": "voz_demucs"}, 0.04, 0.76, "Separando las pistas", 4)
+        pasada(DEMUCS, {"Drums": "drums", "Bass": "bass", "Other": "other", "Vocals": "voz_demucs"}, 0.04, 0.76, "Separando las pistas", 1)
     return res

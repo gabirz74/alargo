@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { audio } from './audio'
-import type { Ajustes, Analisis, Edicion, Efectos, EstadoMotor, InfoRender, Picos, Proyecto } from './types'
+import type { Ajustes, Analisis, Edicion, Efectos, EstadoMotor, Hardware, InfoRender, Picos, Proyecto } from './types'
 import { clamp, decodificarPicos, normalizarCortes, snapBar } from './util'
 
 type Abierto = {
@@ -23,7 +23,7 @@ export type Resalte = { zona: Zona; hasta: number } | null
 
 type Store = {
   vista: Vista
-  info: { version: string; plataforma: string; empaquetada: boolean } | null
+  info: { version: string; plataforma: string; arch: string; empaquetada: boolean; hardware?: Hardware } | null
   ajustes: Ajustes | null
   motor: EstadoMotor | null
   instalacion: Instalacion | null

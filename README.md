@@ -30,12 +30,14 @@ Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
 
 ## Primer arranque y espacio en disco
 
-La instalación de la app pesa poco (unos 150 MB). La **primera vez** descarga su motor de IA, una sola vez:
+La instalación de la app pesa unos 170 MB. Al abrirla por primera vez detecta tu equipo (Mac Apple Silicon, GPU NVIDIA CUDA o solo procesador) para recomendar la mejor calidad y descarga su motor de IA una sola vez:
 
 | | Calidad alta | Rápida |
 | --- | --- | --- |
-| Python + librerías | ≈ 1,1 GB | ≈ 1,1 GB |
-| Modelos | ≈ 1,0 GB | ≈ 0,4 GB |
+| Python + librerías (CPU/Mac; +CUDA en NVIDIA) | ≈ 1,1–2,8 GB | ≈ 1,1–2,8 GB |
+| Modelos | ≈ 0,8 GB | ≈ 0,2 GB |
+
+Tiempos orientativos por canción (3–4 min): **~45–90 s** en Windows con GPU NVIDIA (CUDA), **~3–4 min** en Mac Apple Silicon (M1–M5) en calidad alta (**~30–60 s** en rápida), y **~3–8 min** en modo rápido en equipos solo CPU (AMD/Intel sin CUDA).
 
 Cada canción analizada guarda sus pistas separadas (unos 80–150 MB) para poder editarla; se liberan al quitar la canción de la biblioteca. En *Ajustes → Espacio en disco* puedes ver cuánto ocupa todo y desinstalar el motor.
 

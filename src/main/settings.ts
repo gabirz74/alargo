@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { detectarHardware } from './hardware'
 
 export type Ajustes = {
   calidad: 'alta' | 'rapida'
@@ -15,7 +16,7 @@ export type Ajustes = {
 }
 
 const PREDETERMINADOS = (): Ajustes => ({
-  calidad: 'alta',
+  calidad: detectarHardware().calidadRecomendada,
   tema: 'sistema',
   carpetaSalida: join(app.getPath('music'), 'Alargo'),
   formato: 'mp3',

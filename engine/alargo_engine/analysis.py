@@ -35,13 +35,19 @@ def etiquetas(path):
 
 
 def _beats(ruta_audio):
-    import torch  # noqa: F401
+    import torch
     from beat_this.inference import File2Beats
 
     ck = os.path.join(models_dir(), separate.BEAT_THIS_FILE)
     if not os.path.exists(ck):
         separate.descargar_beat_this()
-    return File2Beats(checkpoint_path=ck, device="cpu", dbn=False)(ruta_audio)
+    dev = "cuda" if torch.cuda.is_available() else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
+    try:
+        return File2Beats(checkpoint_path=ck, device=dev, dbn=False)(ruta_audio)
+    except Exception:
+        if dev != "cpu":
+            return File2Beats(checkpoint_path=ck, device="cpu", dbn=False)(ruta_audio)
+        raise
 
 
 def alinear_pistas(original, grupo):

@@ -155,12 +155,26 @@ export type Ajustes = {
   portada: 'marca' | 'igual' | 'ninguna'
 }
 
+export type Hardware = {
+  tipo: 'cuda' | 'mps' | 'cpu'
+  aceleracion: string
+  gpu: string | null
+  vramMb: number | null
+  cpu: string
+  ramGb: number
+  calidadRecomendada: 'alta' | 'rapida'
+  tiempoEstimadoAlta: string
+  tiempoEstimadoRapida: string
+  aviso: string | null
+}
+
 export type EstadoMotor = {
   motorListo: boolean
   modelos: Record<string, { listo: boolean; mb: number }> | null
   faltan: string[]
   mbPendientes: number
   instalando: boolean
+  aceleracionActual?: 'cuda' | 'mps' | 'cpu'
   error?: string
 }
 

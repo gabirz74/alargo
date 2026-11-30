@@ -8,6 +8,7 @@ import { dirs } from './paths'
 import * as proy from './projects'
 import { guardarAjustes, leerAjustes, type Ajustes } from './settings'
 import { desinstalarMotor, descargarModelos, estadoMotor, instalarMotor } from './setup'
+import { detectarHardware } from './hardware'
 import { parsearEnlaceSpotify, metadatosSpotify, consultas, elegirMejorResultado } from './spotifytrack'
 import { buscarEnYoutube, descargarAudio, borrarTmp } from './ytdlp'
 
@@ -25,7 +26,8 @@ export function registrarIpc(): void {
     version: app.getVersion(),
     plataforma: process.platform,
     arch: process.arch,
-    empaquetada: app.isPackaged
+    empaquetada: app.isPackaged,
+    hardware: detectarHardware()
   }))
 
   ipcMain.handle('ajustes:leer', () => leerAjustes())

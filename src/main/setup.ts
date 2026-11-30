@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Motor } from './engine'
+import { detectarHardware } from './hardware'
 import { dirs, modelosDir, motorSrc, pythonDelEntorno, uvPath } from './paths'
 
 export type EstadoMotor = {
@@ -11,6 +12,7 @@ export type EstadoMotor = {
   faltan: string[]
   mbPendientes: number
   instalando: boolean
+  aceleracionActual?: 'cuda' | 'mps' | 'cpu'
   error?: string
 }
 
@@ -18,19 +20,48 @@ export type ProgresoInstalacion = { fase: string; fraction: number; detalle?: st
 
 let instalando = false
 
-function hashRequisitos(): string {
+function archivoReq(modo: 'cuda' | 'cpu'): string {
+  return join(motorSrc(), modo === 'cuda' ? 'requirements-gpu.txt' : 'requirements.txt')
+}
+
+function hashRequisitos(modo: 'cuda' | 'cpu'): string {
   try {
-    return createHash('sha1').update(readFileSync(join(motorSrc(), 'requirements.txt'))).digest('hex').slice(0, 12)
+    const h = createHash('sha1').update(readFileSync(archivoReq(modo))).digest('hex').slice(0, 12)
+    return modo === 'cuda' ? `cuda-${h}` : h
   } catch {
     return 'x'
   }
 }
-const marca = () => join(dirs().venv, '.alargo-ok')
+
+const marca = (): string => join(dirs().venv, '.alargo-ok')
+const marcaModo = (): string => join(dirs().venv, '.alargo-modo')
+
+function modoEsperado(): 'cuda' | 'cpu' {
+  return detectarHardware().tipo === 'cuda' ? 'cuda' : 'cpu'
+}
+
+export function aceleracionInstalada(): 'cuda' | 'mps' | 'cpu' {
+  try {
+    const m = readFileSync(marcaModo(), 'utf8').trim()
+    if (m === 'cuda' || m === 'mps' || m === 'cpu') return m
+  } catch {
+    /* inferir */
+  }
+  return detectarHardware().tipo === 'mps' ? 'mps' : 'cpu'
+}
 
 export function motorInstalado(): boolean {
   if (process.env.ALARGO_PYTHON) return existsSync(process.env.ALARGO_PYTHON)
   try {
-    return existsSync(pythonDelEntorno()) && readFileSync(marca(), 'utf8').trim() === hashRequisitos()
+    if (!existsSync(pythonDelEntorno())) return false
+    const guardado = readFileSync(marca(), 'utf8').trim()
+    const esperado = modoEsperado()
+    if (guardado === hashRequisitos(esperado)) return true
+    // Si falló CUDA en la instalación y quedó en modo CPU válido, no forzar bucle infinito de reinstalación
+    if (esperado === 'cuda' && existsSync(marcaModo()) && readFileSync(marcaModo(), 'utf8').trim() === 'cpu-fallback') {
+      return guardado === hashRequisitos('cpu')
+    }
+    return false
   } catch {
     return false
   }
@@ -40,10 +71,11 @@ export async function estadoMotor(calidad: 'alta' | 'rapida'): Promise<EstadoMot
   const base: EstadoMotor = { motorListo: false, modelos: null, faltan: [], mbPendientes: 0, instalando }
   if (!motorInstalado()) {
     base.faltan = ['motor']
-    base.mbPendientes = calidad === 'alta' ? 2300 : 1700
+    base.mbPendientes = calidad === 'alta' ? 2100 : 1450
     return base
   }
   base.motorListo = true
+  base.aceleracionActual = aceleracionInstalada()
   const m = new Motor()
   try {
     const r = await m.pedir('models_status', { calidad })
@@ -92,6 +124,7 @@ export async function instalarMotor(
     const d = dirs()
     mkdirSync(d.engine, { recursive: true })
     if (!motorInstalado()) {
+      const hw = detectarHardware()
       const uv = uvPath()
       const env = {
         ...process.env,
@@ -105,18 +138,43 @@ export async function instalarMotor(
       enviar({ fase: 'Creando el entorno', fraction: 0.09 })
       rmSync(d.venv, { recursive: true, force: true })
       await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})
+
       let descargas = 0
-      await ejecutar(
-        uv,
-        ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', join(motorSrc(), 'requirements.txt')],
-        env,
-        (l) => {
-          if (/^(Downloading|Building|Prepared|Installed|\+)/.test(l) || /Downloading/.test(l)) descargas++
-          const f = 0.1 + 0.4 * (1 - Math.exp(-descargas / 14))
-          enviar({ fase: 'Instalando los componentes de audio', fraction: f, detalle: l.slice(0, 90) })
+      const alLog = (l: string): void => {
+        if (/^(Downloading|Building|Prepared|Installed|\+)/.test(l) || /Downloading/.test(l)) descargas++
+        const f = 0.1 + 0.4 * (1 - Math.exp(-descargas / 14))
+        enviar({ fase: 'Instalando los componentes de audio', fraction: f, detalle: l.slice(0, 90) })
+      }
+
+      let modoFinal: 'cuda' | 'mps' | 'cpu' = hw.tipo === 'mps' ? 'mps' : 'cpu'
+      let fallbackCpu = false
+
+      if (hw.tipo === 'cuda') {
+        try {
+          enviar({ fase: 'Instalando aceleración NVIDIA (CUDA)', fraction: 0.12, detalle: hw.gpu ?? undefined })
+          await ejecutar(
+            uv,
+            ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '--index-url', 'https://download.pytorch.org/whl/cu126', 'torch', 'torchaudio', 'torchvision'],
+            env,
+            alLog
+          )
+          await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cuda')], env, alLog)
+          await ejecutar(pythonDelEntorno(), ['-c', 'import torch; assert torch.cuda.is_available()'], env, () => {})
+          modoFinal = 'cuda'
+        } catch {
+          // Si el driver NVIDIA no soporta CUDA 12.6 o falla la red de PyTorch, volver limpiamente a CPU
+          fallbackCpu = true
+          rmSync(d.venv, { recursive: true, force: true })
+          await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})
+          await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cpu')], env, alLog)
+          modoFinal = 'cpu'
         }
-      )
-      writeFileSync(marca(), hashRequisitos())
+      } else {
+        await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cpu')], env, alLog)
+      }
+
+      writeFileSync(marcaModo(), fallbackCpu ? 'cpu-fallback' : modoFinal)
+      writeFileSync(marca(), hashRequisitos(modoFinal === 'cuda' ? 'cuda' : 'cpu'))
     }
     await descargarModelos(calidad, (p) => enviar({ ...p, fraction: 0.5 + 0.5 * p.fraction }))
     enviar({ fase: 'Listo', fraction: 1 })
