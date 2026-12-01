@@ -23,9 +23,16 @@ const destino = join(raiz, 'resources', 'bin', clave)
 
 async function bajar(url) {
   console.log(`  Descargando ${url}`)
-  const r = await fetch(url, { redirect: 'follow' })
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
-  return Buffer.from(await r.arrayBuffer())
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      const r = await fetch(url, { redirect: 'follow' })
+      if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
+      return Buffer.from(await r.arrayBuffer())
+    } catch (e) {
+      if (intento === 3) throw e
+      await new Promise((res) => setTimeout(res, intento * 1500))
+    }
+  }
 }
 
 // Obtener URL del último release

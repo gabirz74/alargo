@@ -433,7 +433,7 @@ function Fila({ p }: { p: Proyecto }): JSX.Element {
 }
 
 export function Biblioteca(): JSX.Element {
-  const { proyectos, motor, actualizacion, descartarActualizacion } = useStore()
+  const { proyectos, motor, actualizacion, actualizando, instalarActualizacion, descartarActualizacion } = useStore()
   const tr = useTr()
   const [busqueda, setBusqueda] = useState('')
   const listoMotor = !!motor && motor.motorListo && motor.faltan.length === 0
@@ -452,19 +452,37 @@ export function Biblioteca(): JSX.Element {
       <main className="flex-1 overflow-y-auto px-8 pb-10">
         <div className="mx-auto max-w-[860px]">
           {actualizacion?.hay && (
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-accent-soft px-5 py-3 text-[13px]">
-              <div>
-                <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
-                <span className="ml-2 text-soft">{tr(`Tienes Alargo ${actualizacion.actual}.`, `You have Alargo ${actualizacion.actual}.`)}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {actualizacion.url && (
-                  <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
-                    {tr('Descargar', 'Download')}
-                  </Btn>
+            <div className="mb-6 rounded-2xl bg-accent-soft px-5 py-3 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
+                  <span className="ml-2 text-soft">{tr(`Tienes Alargo ${actualizacion.actual}.`, `You have Alargo ${actualizacion.actual}.`)}</span>
+                </div>
+                {!actualizando?.activa && (
+                  <div className="flex items-center gap-2">
+                    {actualizacion.url && (
+                      <>
+                        <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
+                          {tr('Actualizar e instalar', 'Update & install')}
+                        </Btn>
+                        <Btn tam="sm" variante="fantasma" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
+                          {tr('Manual', 'Manual')}
+                        </Btn>
+                      </>
+                    )}
+                    <BtnIcono n="cerrar" titulo={tr('Ocultar aviso', 'Dismiss')} onClick={descartarActualizacion} />
+                  </div>
                 )}
-                <BtnIcono n="cerrar" titulo={tr('Ocultar aviso', 'Dismiss')} onClick={descartarActualizacion} />
               </div>
+              {actualizando?.activa && (
+                <div className="mt-2.5">
+                  <div className="mb-1 flex items-center justify-between text-[12px] text-soft">
+                    <span>{actualizando.fase}</span>
+                    <span className="num">{Math.round(actualizando.fraction * 100)}%</span>
+                  </div>
+                  <Barra valor={actualizando.fraction} />
+                </div>
+              )}
             </div>
           )}
           {enCurso.length > 0 && (

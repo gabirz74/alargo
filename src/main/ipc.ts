@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
 import { join, extname, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { randomBytes } from 'node:crypto'
 import { motorEditor } from './engine'
 import { dirs } from './paths'
 import * as proy from './projects'
@@ -36,7 +37,11 @@ export function registrarIpc(): void {
     try {
       const r = await fetch('https://atrapo.vercel.app/alargo/version.json', { signal: AbortSignal.timeout(5000) })
       if (!r.ok) return { hay: false, actual }
-      const d = (await r.json()) as { version?: string; date?: string; downloads?: Record<string, { url?: string }> }
+      const d = (await r.json()) as {
+        version?: string
+        date?: string
+        downloads?: Record<string, { url?: string; size?: number; sha256?: string }>
+      }
       const nueva = (d.version ?? '').trim()
       if (!nueva) return { hay: false, actual }
       const cmp = (a: string, b: string): number => {
@@ -47,11 +52,113 @@ export function registrarIpc(): void {
       }
       if (cmp(nueva, actual) <= 0) return { hay: false, actual }
       const clave = process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : 'win-x64'
-      const url = d.downloads?.[clave]?.url ?? 'https://atrapo.vercel.app/alargo'
-      return { hay: true, actual, nueva, url, fecha: d.date }
+      const dl = d.downloads?.[clave]
+      return { hay: true, actual, nueva, url: dl?.url ?? 'https://atrapo.vercel.app/alargo', size: dl?.size, sha256: dl?.sha256, fecha: d.date }
     } catch {
       return { hay: false, actual }
     }
+  })
+
+  ipcMain.handle('app:instalar-actualizacion', async (_e, op?: { url?: string; sha256?: string }) => {
+    const url = op?.url ?? ''
+    if (!url.startsWith('https://github.com/gabirz74/alargo/releases/download/')) {
+      throw new Error('URL de actualización no válida')
+    }
+    const emitir = (fase: string, fraction: number): void => aTodas('app:progreso-actualizacion', { fase, fraction })
+    emitir('descargando', 0)
+    const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300000) })
+    if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
+    const total = Number(r.headers.get('content-length') || 0)
+    const nombre = decodeURIComponent(url.split('/').pop() || 'Alargo-Update')
+    const destino = join(tmpdir(), `alargo-upd-${Date.now()}-${nombre}`)
+    const hash = createHash('sha256')
+    const ws = createWriteStream(destino)
+    let hecho = 0
+    try {
+      const reader = r.body.getReader()
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          hash.update(value)
+          ws.write(value)
+          hecho += value.byteLength
+          if (total > 0) emitir('descargando', Math.min(0.95, hecho / total))
+        }
+      }
+      await new Promise<void>((res, rej) => {
+        ws.on('finish', () => res())
+        ws.on('error', rej)
+        ws.end()
+      })
+    } catch (err) {
+      ws.destroy()
+      rmSync(destino, { force: true })
+      throw err
+    }
+
+    emitir('verificando', 0.96)
+    const real = hash.digest('hex')
+    if (op?.sha256 && real.toLowerCase() !== op.sha256.toLowerCase()) {
+      rmSync(destino, { force: true })
+      throw new Error('La comprobación SHA256 del instalador falló')
+    }
+
+    emitir('instalando', 1.0)
+    if (process.platform === 'win32') {
+      const exeActual = process.execPath
+      const ps1 = join(tmpdir(), `alargo-upd-${Date.now()}.ps1`)
+      const esc = (s: string): string => s.replace(/'/g, "''")
+      writeFileSync(
+        ps1,
+        [
+          'Start-Sleep -Seconds 2',
+          `$p = Start-Process -FilePath '${esc(destino)}' -ArgumentList '/S' -Wait -PassThru`,
+          `$app = '${esc(exeActual)}'`,
+          "if (-not (Test-Path $app)) { $app = Join-Path $env:LOCALAPPDATA 'Programs\\Alargo\\Alargo.exe' }",
+          'if (Test-Path $app) { Start-Process -FilePath $app }',
+          `Remove-Item -LiteralPath '${esc(destino)}' -Force -ErrorAction SilentlyContinue`,
+          `Remove-Item -LiteralPath '${esc(ps1)}' -Force -ErrorAction SilentlyContinue`
+        ].join('\r\n'),
+        'utf8'
+      )
+      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      })
+      child.unref()
+      setTimeout(() => app.quit(), 400)
+      return { ok: true, modo: 'auto' }
+    }
+
+    if (process.platform === 'darwin' && app.isPackaged && process.execPath.includes('.app/Contents/MacOS/')) {
+      const appDestino = process.execPath.replace(/\/Contents\/MacOS\/.*$/, '')
+      const sh = join(tmpdir(), `alargo-upd-${Date.now()}.sh`)
+      const q = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
+      writeFileSync(
+        sh,
+        [
+          '#!/bin/bash',
+          'sleep 1',
+          'MNT=$(mktemp -d /tmp/alargo-mnt.XXXXXX)',
+          `hdiutil attach -nobrowse -quiet ${q(destino)} -mountpoint "$MNT" || exit 1`,
+          `rm -rf ${q(appDestino)} && ditto "$MNT/Alargo.app" ${q(appDestino)}`,
+          `xattr -dr com.apple.quarantine ${q(appDestino)} 2>/dev/null || true`,
+          'hdiutil detach "$MNT" -quiet || true',
+          `rm -rf "$MNT" ${q(destino)} ${q(sh)}`,
+          `open ${q(appDestino)}`
+        ].join('\n'),
+        { mode: 0o755 }
+      )
+      const child = spawn('/bin/bash', [sh], { detached: true, stdio: 'ignore' })
+      child.unref()
+      setTimeout(() => app.quit(), 400)
+      return { ok: true, modo: 'auto' }
+    }
+
+    await shell.openPath(destino)
+    return { ok: true, modo: 'manual' }
   })
 
   ipcMain.handle('ajustes:leer', () => leerAjustes())

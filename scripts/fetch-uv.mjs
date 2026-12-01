@@ -23,9 +23,16 @@ const destino = join(raiz, 'resources', 'uv')
 const base = `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${nombre}.${ext}`
 
 async function bajar(url) {
-  const r = await fetch(url, { redirect: 'follow' })
-  if (!r.ok) throw new Error(`${url}: ${r.status}`)
-  return Buffer.from(await r.arrayBuffer())
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      const r = await fetch(url, { redirect: 'follow' })
+      if (!r.ok) throw new Error(`${url}: ${r.status}`)
+      return Buffer.from(await r.arrayBuffer())
+    } catch (e) {
+      if (intento === 3) throw e
+      await new Promise((res) => setTimeout(res, intento * 1500))
+    }
+  }
 }
 
 const datos = await bajar(base)

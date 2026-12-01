@@ -14,7 +14,7 @@ function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode
 }
 
 export function Ajustes(): JSX.Element {
-  const { ajustes, guardarAjustes, irA, motor, instalacion, descargarModelos, info, avisar, actualizacion, comprobarActualizacion } = useStore()
+  const { ajustes, guardarAjustes, irA, motor, instalacion, descargarModelos, info, avisar, actualizacion, actualizando, comprobarActualizacion, instalarActualizacion } = useStore()
   const tr = useTr()
   const [alm, setAlm] = useState<{ motor: number; modelos: number; proyectos: number; carpeta: string; n: number } | null>(null)
   const [confirmar, setConfirmar] = useState(false)
@@ -32,15 +32,31 @@ export function Ajustes(): JSX.Element {
       <main className="flex-1 overflow-y-auto px-8 pb-12">
         <div className="mx-auto max-w-[680px] pt-3">
           {actualizacion?.hay && (
-            <div className="mb-7 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-accent-soft px-5 py-3.5 text-[13px]">
-              <div>
-                <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
-                <span className="ml-2 text-soft">{tr(`Tienes la ${actualizacion.actual}`, `Current: ${actualizacion.actual}`)}</span>
+            <div className="mb-7 rounded-2xl bg-accent-soft px-5 py-3.5 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
+                  <span className="ml-2 text-soft">{tr(`Tienes la ${actualizacion.actual}`, `Current: ${actualizacion.actual}`)}</span>
+                </div>
+                {actualizacion.url && !actualizando?.activa && (
+                  <div className="flex items-center gap-2">
+                    <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
+                      {tr('Actualizar e instalar', 'Update & install')}
+                    </Btn>
+                    <Btn tam="sm" variante="fantasma" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
+                      {tr('Descargar manualmente', 'Download manually')}
+                    </Btn>
+                  </div>
+                )}
               </div>
-              {actualizacion.url && (
-                <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
-                  {tr('Descargar', 'Download')}
-                </Btn>
+              {actualizando?.activa && (
+                <div className="mt-2.5">
+                  <div className="mb-1 flex items-center justify-between text-[12px] text-soft">
+                    <span>{actualizando.fase}</span>
+                    <span className="num">{Math.round(actualizando.fraction * 100)}%</span>
+                  </div>
+                  <Barra valor={actualizando.fraction} />
+                </div>
               )}
             </div>
           )}

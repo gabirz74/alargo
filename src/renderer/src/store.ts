@@ -26,6 +26,7 @@ type Store = {
   vista: Vista
   idioma: Idioma
   actualizacion: Actualizacion | null
+  actualizando: { activa: boolean; fase: string; fraction: number } | null
   info: { version: string; plataforma: string; arch: string; locale?: string; empaquetada: boolean; hardware?: Hardware } | null
   ajustes: Ajustes | null
   motor: EstadoMotor | null
@@ -82,6 +83,7 @@ type Store = {
   guardarPresetFx: (nombre: string) => Promise<void>
   borrarPresetFx: (id: string) => Promise<void>
   comprobarActualizacion: (manual?: boolean) => Promise<void>
+  instalarActualizacion: () => Promise<void>
   descartarActualizacion: () => void
   setZoom: (z: number) => void
   avisar: (texto: string, tipo?: Aviso['tipo'], accion?: Aviso['accion']) => void
@@ -153,6 +155,7 @@ export const useStore = create<Store>((set, get) => ({
   vista: 'biblioteca',
   idioma: resolverIdioma(),
   actualizacion: null,
+  actualizando: null,
   info: null,
   ajustes: null,
   motor: null,
@@ -196,6 +199,9 @@ export const useStore = create<Store>((set, get) => ({
     })
     api.motor.alProgreso((p: { fase: string; fraction: number; detalle?: string }) => {
       set((s) => (s.instalacion?.activa ? { instalacion: { ...s.instalacion, fase: p.fase, fraction: p.fraction, detalle: p.detalle } } : {}))
+    })
+    api.alProgresoActualizacion((p: { fase: string; fraction: number }) => {
+      set({ actualizando: { activa: true, ...p } })
     })
     api.proyectos.alExportar((p: { fraction: number }) => set({ exportando: { activo: true, fraction: p.fraction } }))
     audio.alTerminar(() => set({}))
@@ -647,6 +653,18 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   descartarActualizacion: () => set({ actualizacion: null }),
+
+  async instalarActualizacion() {
+    const act = get().actualizacion
+    if (!act?.url || get().actualizando?.activa) return
+    set({ actualizando: { activa: true, fase: tx(get().idioma, 'Descargando actualización…', 'Downloading update…'), fraction: 0 } })
+    try {
+      await window.api.instalarActualizacion({ url: act.url, sha256: act.sha256 })
+    } catch (e) {
+      set({ actualizando: null })
+      get().avisar(e instanceof Error ? e.message : tx(get().idioma, 'No se pudo instalar la actualización', 'Could not install update'), 'error')
+    }
+  },
 
   setZoom: (z) => set({ zoom: z }),
 

@@ -79,12 +79,28 @@ def _dispositivo_gpu():
     return "cpu"
 
 
-def _separador(dir_salida):
+def _cuda_soporta_fp16():
+    """Las GTX 10xx/16xx (ej. 1660 Super, Turing 7.5 sin Tensor Cores FP16 estables) producen NaN con autocast FP16."""
+    import torch
+
+    if not torch.cuda.is_available():
+        return False
+    try:
+        major, _ = torch.cuda.get_device_capability(0)
+        nombre = (torch.cuda.get_device_name(0) or "").upper()
+        if "GTX" in nombre or major < 8:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _separador(dir_salida, autocast=None):
     from audio_separator.separator import Separator
 
     dev = _dispositivo_gpu()
-    # En GPU (CUDA/MPS) el batching acelera Roformer; en CUDA autocast usa FP16 de forma segura.
-    # Demucs con shifts=0 (1 pasada) + htdemucs (1 modelo) es ~8x más rápido que htdemucs_ft con shifts=2.
+    usar_autocast = _cuda_soporta_fp16() if (dev == "cuda" and autocast is None) else bool(autocast)
+    # En GPU (CUDA/MPS) el batching acelera Roformer; Demucs con shifts=0 es ~8x más rápido.
     batch = 4 if dev in ("cuda", "mps") else 1
     sep = Separator(
         output_dir=dir_salida,
@@ -92,12 +108,20 @@ def _separador(dir_salida):
         normalization_threshold=1.0,
         model_file_dir=models_dir(),
         log_level=40,
-        use_autocast=(dev == "cuda"),
+        use_autocast=usar_autocast,
         demucs_params={"segment_size": "Default", "shifts": 0, "overlap": 0.25, "segments_enabled": True},
         mdxc_params={"segment_size": 256, "override_model_segment_size": False, "batch_size": batch, "overlap": 2, "pitch_shift": 0},
     )
-    print(f"[alargo] separator device={getattr(sep, 'torch_device', dev)} autocast={dev == 'cuda'}", file=sys.stderr, flush=True)
+    print(f"[alargo] separator device={getattr(sep, 'torch_device', dev)} autocast={usar_autocast}", file=sys.stderr, flush=True)
     return sep
+
+
+def _wav_valido(ruta):
+    import numpy as np
+    import soundfile as sf
+
+    y, _ = sf.read(ruta, dtype="float32")
+    return bool(np.isfinite(y).all())
 
 
 def descargar_beat_this(prog=None):
@@ -148,6 +172,11 @@ def separar(wav, dir_trabajo, calidad, prog):
             p = os.path.join(dir_trabajo, v + ".wav")
             if not os.path.exists(p):
                 raise RuntimeError(f"El modelo no generó la pista {v}")
+        if not all(_wav_valido(os.path.join(dir_trabajo, v + ".wav")) for v in nombres.values()):
+            print("[alargo] pista no finita (NaN/Inf), reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
+            sep2 = _separador(dir_trabajo, autocast=False)
+            sep2.load_model(modelo)
+            sep2.separate(wav, nombres)
             res[v] = p
 
     if calidad == "alta":

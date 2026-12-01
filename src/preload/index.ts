@@ -10,6 +10,8 @@ const suscribir = (canal: string, f: (d: any) => void): (() => void) => {
 const api = {
   info: () => inv('app:info'),
   buscarActualizacion: () => inv('app:buscar-actualizacion'),
+  instalarActualizacion: (op?: unknown) => inv('app:instalar-actualizacion', op),
+  alProgresoActualizacion: (f: (d: any) => void) => suscribir('app:progreso-actualizacion', f),
   ajustes: { leer: () => inv('ajustes:leer'), guardar: (a: unknown) => inv('ajustes:guardar', a) },
   motor: {
     estado: (c: string) => inv('motor:estado', c),

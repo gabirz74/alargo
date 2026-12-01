@@ -157,7 +157,7 @@ export type NivelesRender = {
 }
 export type VuDatos = { fps: number; n: number; datos: string }
 export type PresetUsuario = { id: string; nombre: string; fx: Efectos }
-export type Actualizacion = { hay: boolean; actual: string; nueva?: string; url?: string; fecha?: string }
+export type Actualizacion = { hay: boolean; actual: string; nueva?: string; url?: string; size?: number; sha256?: string; fecha?: string }
 
 export type Segmento = { tipo: 'intro' | 'cancion' | 'acapela' | 'outro'; ini: number; fin: number; origen_ini: number }
 export type InfoRender = {

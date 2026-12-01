@@ -15,8 +15,12 @@ W = BARS_BLOCK
 # ----------------------------------------------------------------------------- audio
 def cargar(path):
     y, sr = sf.read(str(path), always_2d=True, dtype="float32")
+    if not np.isfinite(y).all():
+        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
     if sr != SR:
         y = librosa.resample(y.T, orig_sr=sr, target_sr=SR).T
+    if not np.isfinite(y).all():
+        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
     if y.shape[1] == 1:
         y = np.repeat(y, 2, axis=1)
     return np.ascontiguousarray(y[:, :2])

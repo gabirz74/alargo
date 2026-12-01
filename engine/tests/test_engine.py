@@ -493,3 +493,19 @@ class Transicion(unittest.TestCase):
             self.assertEqual(nombres, ["Mi Tema (Acapela).mp3", "Mi Tema (Extended).mp3", "Mi Tema (Instrumental).mp3", "Mi Tema (Quick Hitter).mp3"])
             m = mutagen.File(os.path.join(dest, "Mi Tema (Instrumental).mp3"))
             self.assertEqual(str(m.tags["TKEY"]), "8A")
+
+    def test_cargar_sanitiza_nan_y_wav_valido(self):
+        from alargo_engine import separate
+        with tempfile.TemporaryDirectory() as d:
+            malo = os.path.join(d, "nan.wav")
+            bueno = os.path.join(d, "ok.wav")
+            datos = np.zeros((SR, 2), dtype=np.float32)
+            datos[100, 0] = np.nan
+            datos[200, 1] = np.inf
+            sf.write(malo, datos, SR, subtype="FLOAT")
+            sf.write(bueno, np.zeros((SR, 2), dtype=np.float32), SR, subtype="FLOAT")
+            self.assertFalse(separate._wav_valido(malo))
+            self.assertTrue(separate._wav_valido(bueno))
+            y = dsp.cargar(malo)
+            self.assertTrue(np.isfinite(y).all())
+
