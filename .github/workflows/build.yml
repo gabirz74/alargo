@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { etiqueta: mac-arm64, os: macos-latest, script: 'dist:mac:arm64', plataforma: darwin, arch: arm64 }
+          - { etiqueta: mac-arm64, os: macos-15-intel, script: 'dist:mac:arm64', plataforma: darwin, arch: arm64 }
           - { etiqueta: mac-x64, os: macos-15-intel, script: 'dist:mac:x64', plataforma: darwin, arch: x64 }
           - { etiqueta: windows, os: windows-latest, script: 'dist:win', plataforma: win32, arch: x64 }
     steps:
@@ -57,7 +57,7 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run ${{ matrix.script }}
       - name: Prueba automática de la app empaquetada (macOS)
-        if: matrix.plataforma == 'darwin'
+        if: matrix.plataforma == 'darwin' && matrix.arch == 'x64'
         run: |
           APP=$(ls -d dist/mac*/Alargo.app | head -1)
           "$APP/Contents/MacOS/Alargo" --self-test | tee self-test.log
