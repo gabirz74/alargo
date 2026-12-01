@@ -74,13 +74,17 @@ def _suma(grupo, original):
     return s
 
 
-def analizar(proj, entrada, calidad, prog, pistas_listas=None):
+def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None, artista_fijo=None):
     """Crea todo el proyecto en `proj`. `pistas_listas`: dict de rutas ya separadas (solo para pruebas)."""
     t_ini = time.time()
     os.makedirs(proj, exist_ok=True)
     trabajo = project.ruta(proj, "_trabajo")
     os.makedirs(trabajo, exist_ok=True)
     titulo, artista, extras = etiquetas(entrada)
+    if titulo_fijo:
+        titulo = str(titulo_fijo)
+    if artista_fijo:
+        artista = str(artista_fijo)
 
     prog.etapa("Preparando el audio", 0.0, 0.04)
     wav = project.ruta(trabajo, "original.wav")

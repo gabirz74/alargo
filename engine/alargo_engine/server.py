@@ -46,7 +46,15 @@ def cmd_models_download(a, prog):
 def cmd_analyze(a, prog):
     from . import analysis
 
-    return analysis.analizar(a["proyecto"], a["entrada"], a.get("calidad", "alta"), prog, a.get("pistas_listas"))
+    return analysis.analizar(
+        a["proyecto"],
+        a["entrada"],
+        a.get("calidad", "alta"),
+        prog,
+        a.get("pistas_listas"),
+        a.get("titulo"),
+        a.get("artista"),
+    )
 
 
 def cmd_open(a, prog):

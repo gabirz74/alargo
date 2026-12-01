@@ -569,4 +569,37 @@ class Transicion(unittest.TestCase):
         out, info = render.render(S, an, ed)
         self.assertGreater(len(out), SR)
 
+    def test_analizar_respeta_titulo_y_artista_fijos(self):
+        from alargo_engine import analysis, common
+
+        S, _ = sintetico(60.0)
+        with tempfile.TemporaryDirectory() as d:
+            pistas = {}
+            for k, name in (("drums", "drums"), ("bass", "bass"), ("other", "other"), ("voz", "voz_demucs")):
+                p = os.path.join(d, f"{name}.wav")
+                sf.write(p, S[k], SR)
+                pistas[name] = p
+            orig_wav = os.path.join(d, "_fuente.wav")
+            sf.write(orig_wav, S["original"], SR)
+            orig_beats = analysis._beats
+            beats = np.arange(0.0, 60.0, T)
+            analysis._beats = lambda _arr: (beats, beats[::4])
+            try:
+                res = analysis.analizar(
+                    os.path.join(d, "proj"),
+                    orig_wav,
+                    "rapida",
+                    common.Progress(1),
+                    pistas_listas=pistas,
+                    titulo_fijo="Mi Canción",
+                    artista_fijo="DJ Prueba",
+                )
+            finally:
+                analysis._beats = orig_beats
+            self.assertEqual(res["proyecto"]["titulo"], "Mi Canción")
+            self.assertEqual(res["proyecto"]["artista"], "DJ Prueba")
+            self.assertEqual(res["analisis"]["titulo"], "Mi Canción")
+            self.assertEqual(res["analisis"]["artista"], "DJ Prueba")
+
+
 

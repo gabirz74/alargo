@@ -128,6 +128,16 @@ class Reproductor {
     this.fin = null
     this.ini = null
   }
+  /** Suelta los archivos cargados para no mantener bloqueos de lectura en Windows al borrar o reanalizar. */
+  liberar(): void {
+    this.parar()
+    for (const a of [this.resultado, this.original]) {
+      if (a.hasAttribute('src')) {
+        a.removeAttribute('src')
+        a.load()
+      }
+    }
+  }
   ir(t: number): void {
     const a = this.activo
     const d = a.duration || t

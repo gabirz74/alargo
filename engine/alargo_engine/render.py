@@ -705,6 +705,9 @@ def exportar(out, destino, formato="mp3", etiquetas=None, bits=16, kbps=320, por
     """Escribe `destino` (con su extensión) en mp3 / wav / flac."""
     etiquetas = etiquetas or {}
     formato = formato.lower()
+    carpeta = os.path.dirname(os.path.abspath(str(destino)))
+    if carpeta:
+        os.makedirs(carpeta, exist_ok=True)
     if formato == "wav":
         guardar_wav(destino, out, bits)
         return

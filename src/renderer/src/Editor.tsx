@@ -339,7 +339,8 @@ export function Editor(): JSX.Element {
   useEffect(() => {
     const h = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement
-      if (t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text') return
+      const tipoInput = t?.tagName === 'INPUT' ? (t as HTMLInputElement).type : ''
+      if (t?.tagName === 'TEXTAREA' || t?.isContentEditable || (t?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(tipoInput))) return
       const mod = e.metaKey || e.ctrlKey
       const st = useStore.getState()
       const sonar = (): void => void audio.activo.play().catch(() => {})

@@ -1,4 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstat, readdir } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { Motor } from './engine'
 import { dirs } from './paths'
@@ -152,15 +153,25 @@ async function siguiente(): Promise<void> {
   const tituloPrev = p.titulo
   const artistaPrev = p.artista
   try {
-    const r = await motor.pedir('analyze', { proyecto: dirProyecto(id), entrada: alt ?? p.archivo, calidad: p.calidad }, (pr) => {
-      p.progreso = pr.fraction
-      p.etapa = pr.stage
-      avisar(p)
-    })
+    const esFuenteTemp = basename(p.archivo).startsWith('_fuente')
+    const r = await motor.pedir(
+      'analyze',
+      {
+        proyecto: dirProyecto(id),
+        entrada: alt ?? p.archivo,
+        calidad: p.calidad,
+        ...(esFuenteTemp || alt ? { titulo: tituloPrev, artista: artistaPrev } : {})
+      },
+      (pr) => {
+        p.progreso = pr.fraction
+        p.etapa = pr.stage
+        avisar(p)
+      }
+    )
     const meta = r.proyecto as Proyecto
     const archivoPrev = p.archivo
     Object.assign(p, meta, { estado: 'listo' as const, progreso: 1, error: undefined })
-    if (alt) {
+    if (alt || esFuenteTemp) {
       p.titulo = tituloPrev || p.titulo
       p.artista = artistaPrev || p.artista
       p.archivo = meta.archivo || p.archivo
@@ -187,6 +198,11 @@ async function siguiente(): Promise<void> {
     corriendo = null
     void siguiente()
   }
+}
+
+export function pararAnalisisEnCurso(): void {
+  cola.length = 0
+  if (corriendo) corriendo.motor.matar()
 }
 
 export function cancelar(id: string): void {
@@ -246,6 +262,64 @@ export function leerEdicion(id: string): any {
 }
 export function guardarEdicion(id: string, ed: unknown): void {
   writeFileSync(join(dirProyecto(id), 'edicion.json'), JSON.stringify(ed))
+}
+
+let cacheMotorTam: { venv: number; python: number; models: number; hasta: number } | null = null
+
+export function invalidarTamanoMotor(): void {
+  cacheMotorTam = null
+}
+
+/** Recorre un directorio de forma asíncrona sin bloquear el hilo principal (evita tirones en Windows con venv grandes). */
+export async function tamanoDirAsync(ruta: string): Promise<number> {
+  let total = 0
+  const pila = [ruta]
+  let paso = 0
+  while (pila.length) {
+    const d = pila.pop() as string
+    let ents
+    try {
+      ents = await readdir(d, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    const archivos: string[] = []
+    for (const e of ents) {
+      const f = join(d, e.name)
+      if (e.isDirectory()) pila.push(f)
+      else if (e.isFile()) archivos.push(f)
+    }
+    for (let i = 0; i < archivos.length; i += 32) {
+      const lote = archivos.slice(i, i + 32)
+      const stats = await Promise.all(lote.map((f) => lstat(f).catch(() => null)))
+      for (const s of stats) if (s) total += s.size
+      if (++paso % 8 === 0) await new Promise<void>((r) => setImmediate(r))
+    }
+  }
+  return total
+}
+
+export async function calcularAlmacenamiento(): Promise<{
+  motor: number
+  modelos: number
+  proyectos: number
+  carpeta: string
+  n: number
+}> {
+  const d = dirs()
+  const ahora = Date.now()
+  if (!cacheMotorTam || ahora > cacheMotorTam.hasta) {
+    const [venv, python, models] = await Promise.all([tamanoDirAsync(d.venv), tamanoDirAsync(d.python), tamanoDirAsync(d.models)])
+    cacheMotorTam = { venv, python, models, hasta: Date.now() + 600_000 }
+  }
+  const [proyectos, lista] = await Promise.all([tamanoDirAsync(d.proyectos), Promise.resolve(listar())])
+  return {
+    motor: cacheMotorTam.venv + cacheMotorTam.python,
+    modelos: cacheMotorTam.models,
+    proyectos,
+    carpeta: d.root,
+    n: lista.length
+  }
 }
 
 export function tamanoDir(ruta: string): number {

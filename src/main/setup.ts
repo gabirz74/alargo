@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Motor } from './engine'
 import { detectarHardware } from './hardware'
 import { dirs, modelosDir, motorSrc, pythonDelEntorno, uvPath } from './paths'
+import { invalidarTamanoMotor } from './projects'
 
 export type EstadoMotor = {
   motorListo: boolean
@@ -200,6 +201,7 @@ export async function instalarMotor(
       writeFileSync(marca(), hashRequisitos(modoFinal === 'cuda' ? 'cuda' : 'cpu'))
     }
     await descargarModelos(calidad, (p) => enviar({ ...p, fraction: 0.5 + 0.5 * p.fraction }))
+    invalidarTamanoMotor()
     enviar({ fase: 'Listo', fraction: 1 })
   } finally {
     instalando = false
@@ -214,6 +216,7 @@ export async function descargarModelos(
   const m = new Motor()
   try {
     await m.pedir('models_download', { calidad }, (p) => enviar({ fase: p.stage, fraction: p.fraction }))
+    invalidarTamanoMotor()
   } finally {
     m.parar()
   }
@@ -224,4 +227,5 @@ export function desinstalarMotor(): void {
   rmSync(d.venv, { recursive: true, force: true })
   rmSync(d.python, { recursive: true, force: true })
   rmSync(d.models, { recursive: true, force: true })
+  invalidarTamanoMotor()
 }

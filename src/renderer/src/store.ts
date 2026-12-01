@@ -201,7 +201,14 @@ export const useStore = create<Store>((set, get) => ({
       set((s) => (s.instalacion?.activa ? { instalacion: { ...s.instalacion, fase: p.fase, fraction: p.fraction, detalle: p.detalle } } : {}))
     })
     api.alProgresoActualizacion((p: { fase: string; fraction: number }) => {
-      set({ actualizando: { activa: true, ...p } })
+      const idm = get().idioma
+      const textoFase =
+        p.fase === 'verificando'
+          ? tx(idm, 'Verificando firma SHA-256…', 'Verifying SHA-256 checksum…')
+          : p.fase === 'instalando'
+            ? tx(idm, 'Instalando y reiniciando…', 'Installing and restarting…')
+            : tx(idm, 'Descargando actualización…', 'Downloading update…')
+      set({ actualizando: { activa: true, fase: textoFase, fraction: p.fraction } })
     })
     api.proyectos.alExportar((p: { fraction: number }) => set({ exportando: { activo: true, fraction: p.fraction } }))
     audio.alTerminar(() => set({}))
@@ -298,7 +305,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async cerrar() {
-    audio.parar()
+    audio.liberar()
     window.clearTimeout(temporizadorRender)
     const a = get().abierto
     if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
@@ -659,7 +666,14 @@ export const useStore = create<Store>((set, get) => ({
     if (!act?.url || get().actualizando?.activa) return
     set({ actualizando: { activa: true, fase: tx(get().idioma, 'Descargando actualización…', 'Downloading update…'), fraction: 0 } })
     try {
-      await window.api.instalarActualizacion({ url: act.url, sha256: act.sha256 })
+      const r = await window.api.instalarActualizacion({ url: act.url, sha256: act.sha256 })
+      if (r?.modo === 'manual') {
+        set({ actualizando: null })
+        get().avisar(
+          tx(get().idioma, 'Se abrió el instalador descargado; complétalo para terminar la actualización.', 'Opened the downloaded installer; follow it to finish updating.'),
+          'info'
+        )
+      }
     } catch (e) {
       set({ actualizando: null })
       get().avisar(e instanceof Error ? e.message : tx(get().idioma, 'No se pudo instalar la actualización', 'Could not install update'), 'error')

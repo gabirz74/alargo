@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, extname, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { motorEditor, pararMotores } from './engine'
@@ -35,7 +36,10 @@ export function registrarIpc(): void {
   ipcMain.handle('app:buscar-actualizacion', async () => {
     const actual = app.getVersion()
     try {
-      const r = await fetch('https://atrapo.vercel.app/alargo/version.json', { signal: AbortSignal.timeout(5000) })
+      const r = await fetch(`https://atrapo.vercel.app/alargo/version.json?t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(6000)
+      })
       if (!r.ok) return { hay: false, actual }
       const d = (await r.json()) as {
         version?: string
@@ -81,7 +85,7 @@ export function registrarIpc(): void {
         if (done) break
         if (value) {
           hash.update(value)
-          ws.write(value)
+          if (!ws.write(value)) await once(ws, 'drain')
           hecho += value.byteLength
           if (total > 0) emitir('descargando', Math.min(0.95, hecho / total))
         }
@@ -105,60 +109,131 @@ export function registrarIpc(): void {
     }
 
     emitir('instalando', 1.0)
+    const logsDir = dirs().logs
+    try {
+      mkdirSync(logsDir, { recursive: true })
+    } catch {
+      /* opcional */
+    }
+    const logFile = join(logsDir, 'updater.log')
+
     if (process.platform === 'win32' && app.isPackaged) {
       const exeActual = process.execPath
       const ps1 = join(tmpdir(), `alargo-upd-${Date.now()}.ps1`)
       const esc = (s: string): string => s.replace(/'/g, "''")
-      // BOM UTF-8 para que Windows PowerShell 5.1 interprete rutas con acentos/espacios correctamente.
+      // BOM UTF-8 para Windows PowerShell 5.1; `cwd: tmpdir()` evita bloquear la carpeta de instalación.
       writeFileSync(
         ps1,
         '\uFEFF' +
           [
+            "$ErrorActionPreference = 'Continue'",
+            `$log = '${esc(logFile)}'`,
+            'function Log($m) { Add-Content -LiteralPath $log -Value ("$(Get-Date -Format \'s\') $m") -ErrorAction SilentlyContinue }',
+            `$exe = '${esc(exeActual)}'`,
+            `$inst = '${esc(destino)}'`,
+            `Log "Inicio actualizacion Windows PID=${process.pid} exe=$exe inst=$inst"`,
             `Wait-Process -Id ${process.pid} -Timeout 15 -ErrorAction SilentlyContinue`,
-            'Start-Sleep -Milliseconds 500',
-            `$p = Start-Process -FilePath '${esc(destino)}' -ArgumentList '/S' -Wait -PassThru`,
-            `$app = '${esc(exeActual)}'`,
-            "if (-not (Test-Path $app)) { $app = Join-Path $env:LOCALAPPDATA 'Programs\\Alargo\\Alargo.exe' }",
-            'if (Test-Path $app) { Start-Process -FilePath $app }',
-            `Remove-Item -LiteralPath '${esc(destino)}' -Force -ErrorAction SilentlyContinue`,
+            'for ($i = 0; $i -lt 25; $i++) {',
+            '  $vivos = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }',
+            '  if (-not $vivos) { break }',
+            '  Start-Sleep -Milliseconds 300',
+            '}',
+            'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue',
+            '$frm = $null',
+            'try {',
+            '  $frm = New-Object System.Windows.Forms.Form',
+            "  $frm.Text = 'Alargo'; $frm.Width = 370; $frm.Height = 120",
+            "  $frm.FormBorderStyle = 'FixedDialog'; $frm.StartPosition = 'CenterScreen'",
+            '  $frm.ControlBox = $false; $frm.TopMost = $true',
+            '  $lbl = New-Object System.Windows.Forms.Label',
+            '  $lbl.Text = "Instalando actualización de Alargo...`r`nLa app se volverá a abrir sola al terminar."',
+            "  $lbl.Dock = 'Fill'; $lbl.TextAlign = 'MiddleCenter'",
+            '  $frm.Controls.Add($lbl); $frm.Show(); [System.Windows.Forms.Application]::DoEvents()',
+            '} catch { Log "UI aviso: $_" }',
+            '$antes = if (Test-Path -LiteralPath $exe) { (Get-Item -LiteralPath $exe).LastWriteTimeUtc.Ticks } else { 0 }',
+            "$p = Start-Process -FilePath $inst -ArgumentList '/S' -WorkingDirectory $env:TEMP -Wait -PassThru",
+            'Log "Instalador /S termino con codigo=$($p.ExitCode)"',
+            'if ($frm) { try { $frm.Close(); $frm.Dispose() } catch {} }',
+            '$app = $exe',
+            "if (-not (Test-Path -LiteralPath $app)) { $app = Join-Path $env:LOCALAPPDATA 'Programs\\Alargo\\Alargo.exe' }",
+            '$despues = if (Test-Path -LiteralPath $app) { (Get-Item -LiteralPath $app).LastWriteTimeUtc.Ticks } else { 0 }',
+            '$ok = ($p.ExitCode -eq 0) -and ($despues -ne 0) -and ($despues -ne $antes)',
+            'if ($ok) {',
+            '  Log "Instalado OK ($antes -> $despues). Relanzando $app"',
+            '  Start-Process -FilePath $app -WorkingDirectory (Split-Path -Parent $app)',
+            '  Remove-Item -LiteralPath $inst -Force -ErrorAction SilentlyContinue',
+            '} else {',
+            '  Log "El instalador silencioso fallo o no modifico el ejecutable; abriendo asistente visible"',
+            '  Start-Process -FilePath $inst -WorkingDirectory $env:TEMP',
+            '}',
             `Remove-Item -LiteralPath '${esc(ps1)}' -Force -ErrorAction SilentlyContinue`
           ].join('\r\n'),
         'utf8'
       )
       const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], {
+        cwd: tmpdir(),
         detached: true,
         stdio: 'ignore',
         windowsHide: true
       })
       child.unref()
+      proy.pararAnalisisEnCurso()
       pararMotores()
-      setTimeout(() => app.quit(), 400)
+      setTimeout(() => app.exit(0), 400)
       return { ok: true, modo: 'auto' }
     }
 
     if (process.platform === 'darwin' && app.isPackaged && process.execPath.includes('.app/Contents/MacOS/')) {
-      const appDestino = process.execPath.replace(/\/Contents\/MacOS\/.*$/, '')
+      let appDestino = process.execPath.replace(/\/Contents\/MacOS\/.*$/, '')
+      if (appDestino.includes('/AppTranslocation/')) appDestino = '/Applications/Alargo.app'
+      let escribible = false
+      try {
+        accessSync(dirname(appDestino), constants.W_OK)
+        escribible = true
+      } catch {
+        escribible = false
+      }
+      if (!escribible) {
+        await shell.openPath(destino)
+        return { ok: true, modo: 'manual' }
+      }
       const sh = join(tmpdir(), `alargo-upd-${Date.now()}.sh`)
       const q = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
       writeFileSync(
         sh,
         [
           '#!/bin/bash',
-          'sleep 1',
+          `LOG=${q(logFile)}`,
+          `DESTINO=${q(destino)}`,
+          `APP=${q(appDestino)}`,
+          'exec >> "$LOG" 2>&1',
+          `echo "=== Actualizando macOS $(date) PID=${process.pid} APP=$APP ==="`,
+          `osascript -e 'display notification "Instalando actualización de Alargo…" with title "Alargo"' 2>/dev/null || true`,
+          `for i in $(seq 1 40); do if ! kill -0 ${process.pid} 2>/dev/null; then break; fi; sleep 0.3; done`,
           'MNT=$(mktemp -d /tmp/alargo-mnt.XXXXXX)',
-          `hdiutil attach -nobrowse -quiet ${q(destino)} -mountpoint "$MNT" || exit 1`,
-          `rm -rf ${q(appDestino)} && ditto "$MNT/Alargo.app" ${q(appDestino)}`,
-          `xattr -dr com.apple.quarantine ${q(appDestino)} 2>/dev/null || true`,
-          'hdiutil detach "$MNT" -quiet || true',
-          `rm -rf "$MNT" ${q(destino)} ${q(sh)}`,
-          `open ${q(appDestino)}`
+          'STG=$(mktemp -d /tmp/alargo-stg.XXXXXX)',
+          'limpiar() { hdiutil detach "$MNT" -quiet 2>/dev/null || true; rm -rf "$MNT" "$STG" 2>/dev/null || true; }',
+          'trap limpiar EXIT',
+          'if ! hdiutil attach -nobrowse -quiet "$DESTINO" -mountpoint "$MNT"; then echo "ERROR: hdiutil attach"; open "$DESTINO"; exit 1; fi',
+          'if [ ! -d "$MNT/Alargo.app" ]; then echo "ERROR: DMG sin Alargo.app"; open "$DESTINO"; exit 1; fi',
+          'if ! ditto "$MNT/Alargo.app" "$STG/Alargo.app" || [ ! -x "$STG/Alargo.app/Contents/MacOS/Alargo" ]; then echo "ERROR: ditto staging"; open "$DESTINO"; exit 1; fi',
+          'BAK="${APP}.bak.$$"',
+          'if [ -e "$APP" ] && ! mv "$APP" "$BAK"; then echo "ERROR: sin permisos para reemplazar $APP"; open "$DESTINO"; exit 1; fi',
+          'if ! mv "$STG/Alargo.app" "$APP"; then [ -e "$BAK" ] && mv "$BAK" "$APP" || true; echo "ERROR: mv staging"; open "$DESTINO"; exit 1; fi',
+          'rm -rf "$BAK" 2>/dev/null || true',
+          'xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true',
+          '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null || true',
+          'rm -f "$DESTINO" "$0" 2>/dev/null || true',
+          'echo "Actualizado OK, relanzando $APP"',
+          'open -n "$APP" || open "$APP"'
         ].join('\n'),
         { mode: 0o755 }
       )
-      const child = spawn('/bin/bash', [sh], { detached: true, stdio: 'ignore' })
+      const child = spawn('/bin/bash', [sh], { cwd: tmpdir(), detached: true, stdio: 'ignore' })
       child.unref()
+      proy.pararAnalisisEnCurso()
       pararMotores()
-      setTimeout(() => app.quit(), 400)
+      setTimeout(() => app.exit(0), 400)
       return { ok: true, modo: 'auto' }
     }
 
@@ -437,16 +512,6 @@ export function registrarIpc(): void {
     const r = await dialog.showOpenDialog(win!, { title: 'Carpeta de salida', properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : r.filePaths[0]
   })
-  ipcMain.handle('sis:almacenamiento', () => {
-    const d = dirs()
-    const lista = proy.listar()
-    return {
-      motor: proy.tamanoDir(d.venv) + proy.tamanoDir(d.python),
-      modelos: proy.tamanoDir(d.models),
-      proyectos: proy.tamanoDir(d.proyectos),
-      carpeta: d.root,
-      n: lista.length
-    }
-  })
+  ipcMain.handle('sis:almacenamiento', () => proy.calcularAlmacenamiento())
   ipcMain.handle('sis:abrir-datos', () => shell.openPath(dirs().root))
 }
