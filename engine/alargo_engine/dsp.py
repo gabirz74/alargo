@@ -29,8 +29,12 @@ def cargar(path):
 def lag_entre(original, mezcla):
     """Desfase (muestras) entre la mezcla original y la suma de pistas: los modelos pueden mover el audio unos ms."""
     n = min(len(original), len(mezcla), SR * 60)
+    if n < 32:
+        return 0
     a = original[:n].mean(1)
     b = mezcla[:n].mean(1)
+    if float(np.abs(a).max()) < 1e-6 or float(np.abs(b).max()) < 1e-6:
+        return 0
     corr = np.fft.irfft(np.fft.rfft(a, 2 * n) * np.conj(np.fft.rfft(b, 2 * n)))
     return int(np.argmax(np.concatenate([corr[-2000:], corr[:2000]]))) - 2000
 
@@ -46,9 +50,20 @@ def aplicar_lag(x, lag):
 def corregir_niveles(original, pistas):
     """Mínimos cuadrados: devuelve la ganancia de cada pista para que su suma se parezca a la mezcla."""
     n = min([len(original)] + [len(p) for p in pistas])
-    A = np.stack([p[:n].ravel()[::7] for p in pistas], 1)
+    if n < 16 or not pistas:
+        return [1.0 for _ in pistas]
+    cols = [p[:n].ravel()[::7] for p in pistas]
+    A = np.stack(cols, 1)
+    if float(np.abs(A).max()) < 1e-6:
+        return [1.0 for _ in pistas]
     g, *_ = np.linalg.lstsq(A, original[:n].ravel()[::7], rcond=None)
-    return [float(v) for v in g]
+    out = []
+    for col, val in zip(cols, g):
+        if float(np.abs(col).max()) < 1e-6 or not np.isfinite(val):
+            out.append(1.0)
+        else:
+            out.append(float(np.clip(val, 0.25, 4.0)))
+    return out
 
 
 # ----------------------------------------------------------------------------- rejilla de tiempos
@@ -209,10 +224,14 @@ def limpiar_actividad(activo, minimo=6):
 def entradas_voz(voz):
     """Momentos en que la voz EMPIEZA una frase tras un silencio: [(tiempo_s, hueco_previo_s)]."""
     y = voz.mean(1)
+    if len(y) == 0 or float(np.abs(y).max()) < 1e-4:
+        return []
     hop = 256
     rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=hop)[0]
     dbv = 20 * np.log10(rms + 1e-6)
     ref = np.percentile(dbv, 90)
+    if ref < -60.0:
+        return []
     act = dbv > ref - 16
     f = lambda ms: max(1, int(ms / 1000 * SR / hop))
     act = binary_closing(act, np.ones(f(70)))
@@ -370,8 +389,10 @@ def nivelar(x, objetivo, tope_db):
 def picos(x, pps=100, escala=None, ini_s=0.0):
     """Mín/máx por ventana (pps ventanas por segundo), como int8 en base64 (min,max intercalados)."""
     m = x.mean(1) if x.ndim == 2 else x
-    h = SR // pps
+    h = max(1, SR // pps)
     n = len(m) // h
+    if n == 0:
+        return dict(pps=pps, n=0, escala=float(escala or 1.0), ini=float(ini_s), datos="")
     v = m[: n * h].reshape(n, h)
     mn, mx = v.min(1), v.max(1)
     if escala is None:
@@ -456,6 +477,9 @@ def picos_bandas(x, pps=100, ini_s=0.0):
     from scipy.signal import butter, sosfilt
 
     m = x.mean(1) if x.ndim == 2 else x
+    if len(m) < max(32, SR // max(1, pps)):
+        vacio = dict(pps=pps, n=0, escala=1.0, ini=float(ini_s), datos="")
+        return dict(bajos=vacio, medios=dict(vacio), altos=dict(vacio))
     sos = dict(
         bajos=butter(4, 200 / (SR / 2), btype="low", output="sos"),
         medios=butter(4, [200 / (SR / 2), 3500 / (SR / 2)], btype="band", output="sos"),

@@ -15,10 +15,14 @@ _lock = threading.Lock()
 
 
 def init_protocol():
-    """Reserva el stdout real para el protocolo JSON-lines; todo `print` de librerías va a stderr."""
+    """Reserva el stdout real para el protocolo JSON-lines; todo `print` y fd 1 de librerías va a stderr."""
     global _proto
     if _proto is None:
         _proto = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+        try:
+            os.dup2(2, 1)
+        except OSError:
+            pass
         sys.stdout = sys.stderr
     return _proto
 

@@ -291,7 +291,10 @@ def eco(x_envio, retardo_s, realim=0.5, cola_s=3.0, ping_pong=True):
 
 def reverb(x, rt60, mezcla, semilla=5):
     """Reverb estéreo estilo plate: limpia graves (<160 Hz), amortigua agudos y deja 20 ms de pre-delay."""
-    n_ir = int(rt60 * SR)
+    if len(x) == 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    rt60 = max(0.05, float(rt60))
+    n_ir = max(int(0.025 * SR), int(rt60 * SR))
     t = np.arange(n_ir) / SR
     r = _rng(semilla)
     ir = r.standard_normal((n_ir, 2)) * np.exp(-6.9 * t / rt60)[:, None]

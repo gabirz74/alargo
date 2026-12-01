@@ -205,17 +205,19 @@ def cmd_export_pack(a, prog):
             pm = a.get("portada", "marca")
         elif var == "quick_hitter":
             ed_qh = copy.deepcopy(ed)
+            ed_qh["cortes_salida"] = []
             qh = an.get("quick_hitter")
             t4 = 4 * an["grid"]["T"]
-            ini = qh["ini_s"] if qh else min(an["duracion_s"] - 10, ed_qh["song"]["start_s"] + 16 * t4)
+            r_s = float(ed_qh["song"]["start_s"])
             if not ed_qh["acapela"]["enabled"] and not ed_qh.get("outro", {}).get("enabled"):
                 if ed_qh["acapela"]["start_s"] is not None:
                     ed_qh["acapela"]["enabled"] = True
                 else:
                     ed_qh.setdefault("outro", {})["enabled"] = True
-            fin = ed_qh["acapela"]["start_s"] if (ed_qh["acapela"]["enabled"] and ed_qh["acapela"]["start_s"] is not None) else an["duracion_s"]
+            fin = float(ed_qh["acapela"]["start_s"]) if (ed_qh["acapela"]["enabled"] and ed_qh["acapela"]["start_s"] is not None) else an["duracion_s"]
+            ini = float(qh["ini_s"]) if (qh and float(qh["ini_s"]) > r_s + 2 * t4) else min(fin - 8.0, r_s + 16 * t4)
             cortes_cur = [c for c in (ed_qh.get("cortes") or []) if not (abs(c["ini_s"] - ini) < 0.6 and c["fin_s"] - c["ini_s"] > 4)]
-            if fin - ini > 4.0:
+            if ini > r_s + 1.0 and fin - ini > 4.0:
                 cortes_cur.append({"ini_s": ini, "fin_s": fin})
             ed_qh["cortes"] = cortes_cur
             audio_out, _ = render(S, an, ed_qh)
@@ -240,9 +242,10 @@ def cmd_picos_ventana(a, prog):
     from .dsp import picos, picos_bandas
 
     S, an = project.cargar(a["proyecto"])
+    dur = len(S["original"]) / SR
     pps = int(min(4000, max(100, a.get("pps", 1000))))
-    ini = max(0.0, float(a["ini_s"]))
-    fin = min(len(S["original"]) / SR, float(a["fin_s"]))
+    ini = min(dur, max(0.0, float(a["ini_s"])))
+    fin = min(dur, max(ini, float(a["fin_s"])))
     i0, i1 = int(ini * SR), int(fin * SR)
     esc = float(a.get("escala") or np.abs(S["original"]).max() or 1.0)
     return dict(ini=ini, fin=fin, pps=pps, original=picos(S["original"][i0:i1], pps, esc, ini), voz=picos(S["voz"][i0:i1], pps, esc, ini),

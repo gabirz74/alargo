@@ -12,17 +12,35 @@ class Reproductor {
   private fin: number | null = null
   private ini: number | null = null
   private alFin: (() => void) | null = null
+  private onMeta: (() => void) | null = null
+  private onTramoMeta: (() => void) | null = null
 
   constructor() {
     for (const a of [this.resultado, this.original]) {
       a.preload = 'auto'
       a.addEventListener('timeupdate', () => this.vigilarFin(a))
       a.addEventListener('ended', () => {
+        if (this.fin !== null && a === this.activo && this.bucleTramo && this.ini !== null) {
+          a.currentTime = this.ini
+          void a.play().catch(() => {})
+          return
+        }
         if (this.bucleTodo && a === this.activo) {
           a.currentTime = 0
           void a.play().catch(() => {})
-        } else this.alFin?.()
+          return
+        }
+        this.fin = null
+        this.ini = null
+        this.alFin?.()
       })
+    }
+  }
+
+  private limpiarTramoPendiente(): void {
+    if (this.onTramoMeta) {
+      this.resultado.removeEventListener('loadedmetadata', this.onTramoMeta)
+      this.onTramoMeta = null
     }
   }
 
@@ -87,16 +105,22 @@ class Reproductor {
     const a = this.resultado
     const t = a.currentTime || 0
     const estabaSonando = !a.paused && this.modo === 'resultado'
+    this.limpiarTramoPendiente()
+    if (this.onMeta) {
+      a.removeEventListener('loadedmetadata', this.onMeta)
+      this.onMeta = null
+    }
+    this.fin = null
+    this.ini = null
     a.src = url
     this.aplicarVolumen()
-    a.addEventListener(
-      'loadedmetadata',
-      () => {
-        if (t > 0 && t < a.duration) a.currentTime = t
-        if (estabaSonando) void a.play().catch(() => {})
-      },
-      { once: true }
-    )
+    const handler = (): void => {
+      this.onMeta = null
+      if (t > 0 && t < a.duration) a.currentTime = t
+      if (estabaSonando) void a.play().catch(() => {})
+    }
+    this.onMeta = handler
+    a.addEventListener('loadedmetadata', handler, { once: true })
   }
 
   cargarOriginal(url: string): void {
@@ -106,6 +130,7 @@ class Reproductor {
 
   usar(modo: Modo): void {
     if (modo === this.modo) return
+    this.limpiarTramoPendiente()
     const antes = this.activo
     const sonaba = !antes.paused
     antes.pause()
@@ -116,6 +141,7 @@ class Reproductor {
   }
 
   alternar(): void {
+    this.limpiarTramoPendiente()
     const a = this.activo
     this.fin = null
     this.ini = null
@@ -123,6 +149,7 @@ class Reproductor {
     else a.pause()
   }
   parar(): void {
+    this.limpiarTramoPendiente()
     this.resultado.pause()
     this.original.pause()
     this.fin = null
@@ -131,6 +158,10 @@ class Reproductor {
   /** Suelta los archivos cargados para no mantener bloqueos de lectura en Windows al borrar o reanalizar. */
   liberar(): void {
     this.parar()
+    if (this.onMeta) {
+      this.resultado.removeEventListener('loadedmetadata', this.onMeta)
+      this.onMeta = null
+    }
     for (const a of [this.resultado, this.original]) {
       if (a.hasAttribute('src')) {
         a.removeAttribute('src')
@@ -144,25 +175,34 @@ class Reproductor {
     a.currentTime = Math.max(0, Math.min(t, d - 0.01))
   }
   saltar(delta: number): void {
+    this.limpiarTramoPendiente()
     this.fin = null
     this.ini = null
     this.ir(this.tiempo + delta)
   }
   alInicio(): void {
+    this.limpiarTramoPendiente()
     this.fin = null
     this.ini = null
     this.ir(0)
   }
   alFinal(): void {
+    this.limpiarTramoPendiente()
     this.fin = null
     this.ini = null
     this.ir(this.duracion)
   }
   /** Reproduce un tramo del resultado y se detiene al acabar (o lo repite si «Repetir empalme» está activo). */
   tramo(desde: number, hasta: number): void {
+    this.limpiarTramoPendiente()
     this.usar('resultado')
     if (this.resultado.readyState < 1) {
-      this.resultado.addEventListener('loadedmetadata', () => this.tramo(desde, hasta), { once: true })
+      const h = (): void => {
+        this.onTramoMeta = null
+        this.tramo(desde, hasta)
+      }
+      this.onTramoMeta = h
+      this.resultado.addEventListener('loadedmetadata', h, { once: true })
       return
     }
     this.ini = Math.max(0, desde)

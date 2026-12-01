@@ -72,6 +72,7 @@ EDICION_BASE = {
     "end_fade_ms": 0.0,            # fundido final cuando no hay acapela
     "master": {"limiter": True},
     "fx": efectos.FX_BASE,
+    "grid": {"shift_s": 0.0},
 }
 
 
@@ -220,7 +221,8 @@ def fuente(S, nombre):
 def render(S, an, ed):
     """Devuelve (audio float32 sin limitar, info). `S`: pistas alineadas; `an`: análisis; `ed`: edición."""
     ed = normalizar_edicion(ed)
-    g = an["grid"]
+    g = dict(an["grid"])
+    g["t0"] = float(g["t0"]) + float((ed.get("grid") or {}).get("shift_s") or 0.0)
     T, T4 = g["T"], 4 * g["T"]
     j0 = an["j0"]
     F = np.asarray(an["F"]) if an.get("F") is not None else None
@@ -342,7 +344,9 @@ def render(S, an, ed):
                 intro[m_idx:m_idx + xf_m] = mezcla(intro_p1[m_idx:m_idx + xf_m], intro[m_idx:m_idx + xf_m])
         fxi = ed["fx"]["intro"]
         if fxi["bateria"]["on"] and not it["loop_bars"] and it["source"] != "drums" and not usa_capas:
-            intro = intro + corte(S["drums"], ts, ts + L + xf_s) * efectos._db(fxi["bateria"]["nivel_db"])
+            drums_in = corte(S["drums"], ts, ts + L + xf_s + cola_s) * efectos._db(fxi["bateria"]["nivel_db"])
+            md = min(len(intro), len(drums_in))
+            intro[:md] = intro[:md] + drums_in[:md]
         obj = sonoridad(corte(original, td, td + N * T4))
         gan = 1.0
         if it["level_match"] and obj is not None:
@@ -376,7 +380,9 @@ def render(S, an, ed):
             m = min(nL, int(fxi["corte"]["tiempos"] * T * SR))
             r = int(0.012 * SR)
             intro[nL - m:nL] *= 0.0
-            intro[nL - m - r:nL - m] *= np.linspace(1, 0, r)[:, None]
+            a_c = max(0, nL - m - r)
+            if nL - m > a_c:
+                intro[a_c:nL - m] *= np.linspace(1, 0, (nL - m) - a_c)[:, None]
         cola_intro = None
         if cola_s > 0 and len(intro) > nL + xf:
             cola_intro = intro[nL + xf:].copy()
@@ -477,6 +483,7 @@ def render(S, an, ed):
     t_fin = t_ac if not hay_acapela else None
     ftr = ed["fx"]["transicion"]
     i_ac = int(round(t_ac * SR))
+    envio_eco = None
     if hay_acapela and i_ac <= len(out):
         # --- efectos sobre la propia canción, justo antes de que entre la acapela
         if ftr["filtro"]["on"]:
@@ -488,11 +495,16 @@ def render(S, an, ed):
         if ftr["freno"]["on"]:
             m = min(i_ac, int(ftr["freno"]["tiempos"] * T * SR))
             out[i_ac - m:i_ac] = efectos.freno(out[i_ac - m:i_ac])
+        if ftr["eco"]["on"]:
+            m_eco = min(i_ac, int(T * SR))
+            envio_eco = out[i_ac - m_eco:i_ac].copy()  # capturado antes de que silencio calle el tramo
         if ftr["silencio"]["on"]:
             m = min(i_ac, int(ftr["silencio"]["tiempos"] * T * SR))
             r = int(0.012 * SR)
-            out[i_ac - m:i_ac] *= 0.0
-            out[max(0, i_ac - m - r):i_ac - m] *= np.linspace(1, 0, min(r, i_ac - m))[:, None] if i_ac - m > 0 else 1
+            out[i_ac - m:min(len(out), i_ac + xf)] *= 0.0
+            a_s = max(0, i_ac - m - r)
+            if i_ac - m > a_s:
+                out[a_s:i_ac - m] *= np.linspace(1, 0, (i_ac - m) - a_s)[:, None]
     if hay_acapela:
         voz = S["voz"]
         n_s = min(ac["bars"] * T4, max(0.0, dur - tc)) if tc < dur else 0.0
@@ -580,9 +592,7 @@ def render(S, an, ed):
                 sumar_ac(i_ac - m, efectos.redoble(m, T, ftr["redoble"]["tiempos"], pico_ref * efectos._db(ftr["redoble"]["nivel_db"])))
             if ftr["eco"]["on"]:
                 m = min(i_ac, int(T * SR))
-                envio = out[i_ac - m:i_ac].copy()
-                if ftr["silencio"]["on"]:
-                    envio = envio  # el eco sigue sonando aunque se calle la canción
+                envio = envio_eco if envio_eco is not None else out[i_ac - m:i_ac].copy()
                 sumar_ac(i_ac - m, efectos.eco(envio, float(ftr["eco"]["division"]) * T, 0.5, 2.5, ping_pong=bool(ftr["eco"].get("ping_pong", True))) * efectos._db(ftr["eco"]["mezcla_db"]))
             if ftr["impacto"]["on"]:
                 sumar_ac(i_ac, efectos.impacto(pico_ref * efectos._db(ftr["impacto"]["nivel_db"])))
@@ -619,9 +629,10 @@ def render(S, an, ed):
             base_out = out[: i_out + xf] if len(out) >= i_out + xf else np.pad(out[:i_out], ((0, max(0, i_out + xf - len(out[:i_out]))), (0, 0)))
         out = unir(base_out, out_blk, xf)
         if cola_fx is not None and len(cola_fx) > 0:
-            m = min(len(cola_fx), len(out) - i_out)
-            if m > 0:
-                out[i_out:i_out + m] += cola_fx[:m]
+            falta = (i_out + len(cola_fx)) - len(out)
+            if falta > 0:
+                out = np.pad(out, ((0, falta), (0, 0)))
+            out[i_out:i_out + len(cola_fx)] += cola_fx
         info["outro"] = dict(duracion_s=round(L_out, 3), compases=ou["bars"], ganancia_db=round(20 * np.log10(max(gan_out, 1e-6)), 1))
 
     if not hay_acapela and (any(v["on"] for v in ed["fx"]["salida"].values()) or any(v["on"] for v in ed["fx"]["transicion"].values())):
@@ -639,6 +650,7 @@ def render(S, an, ed):
     info["cortes_s"] = [round(t_cuerpo + c, 3) for c in cortes_rel]
     mapa = None
     if ed["cortes_salida"]:
+        dur_pre = len(out) / SR
         out, mapa = quitar_tramos(out, ed["cortes_salida"], max(xf, int(0.008 * SR)))
         nuevos = []
         for sg in segmentos:
@@ -646,7 +658,9 @@ def render(S, an, ed):
             if fin2 - ini2 > 0.02:
                 nuevos.append(dict(sg, ini=ini2, fin=fin2))
         segmentos = nuevos
-        info["cortes_s"] = [round(mapa(c["ini_s"]), 3) for c in ed["cortes_salida"] if c["ini_s"] < len(out) / SR + 100] + info.get("cortes_s", [])
+        cortes_body_map = [round(mapa(t_cuerpo + c), 3) for c in cortes_rel]
+        cortes_sal_map = [round(mapa(c["ini_s"]), 3) for c in ed["cortes_salida"] if c["ini_s"] < dur_pre]
+        info["cortes_s"] = sorted(cortes_sal_map + cortes_body_map)
         info["quitado_salida_s"] = round(sum(c["fin_s"] - c["ini_s"] for c in ed["cortes_salida"]), 3)
     uniones_base = ([t_cuerpo] if intro is not None else []) + ([t_ac] if hay_acapela else []) + ([t_outro] if t_outro is not None else [])
     l_song = sonoridad(corte(original, R, min(dur, R + 16.0)))

@@ -1,3 +1,5 @@
+import type { Api } from '../../preload'
+
 export type Fuente = 'inst' | 'drums' | 'drums_bass'
 
 export type Capa = { on: boolean; desde_s: number | null; nivel_db: number }
@@ -112,7 +114,7 @@ export type Analisis = {
   album?: string
   genre?: string
   date?: string
-  grid: { T: number; t0: number; fiables: number; desv_ms: number }
+  grid: { T: number; t0: number; shift_s?: number; fiables: number; desv_ms: number }
   j0: number
   n_bar: number
   F: number[][]
@@ -157,7 +159,7 @@ export type NivelesRender = {
 }
 export type VuDatos = { fps: number; n: number; datos: string }
 export type PresetUsuario = { id: string; nombre: string; fx: Efectos }
-export type Actualizacion = { hay: boolean; actual: string; nueva?: string; url?: string; size?: number; sha256?: string; fecha?: string }
+export type Actualizacion = { hay: boolean; actual: string; nueva?: string; url?: string; webUrl?: string; size?: number; sha256?: string; fecha?: string }
 
 export type Segmento = { tipo: 'intro' | 'cancion' | 'acapela' | 'outro'; ini: number; fin: number; origen_ini: number }
 export type InfoRender = {
@@ -219,6 +221,6 @@ export type EstadoMotor = {
 
 declare global {
   interface Window {
-    api: any
+    api: Api
   }
 }

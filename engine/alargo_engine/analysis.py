@@ -123,7 +123,10 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
     j0, n_bar, F = dsp.caracteristicas(S["voz"], S["inst"], grid, dur)
     if n_bar < 20:
         raise ValueError("La canción es demasiado corta para crear un extended (menos de 20 compases)")
-    activo = dsp.limpiar_actividad(F[:, 0] > np.percentile(F[:, 0], 90) - 14, 6)
+    if float(np.percentile(F[:, 0], 90)) > -60.0:
+        activo = dsp.limpiar_actividad(F[:, 0] > np.percentile(F[:, 0], 90) - 14, 6)
+    else:
+        activo = np.zeros(len(F), dtype=bool)
     nov = dsp.novedad(F, [0, 1, 2, 3])
     cai = dsp.caidas(F)
     fase0 = int(np.argmax([nov[o::8].sum() for o in range(8)]))
@@ -169,7 +172,11 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
         calidad=calidad, ajuste=dict(lag_muestras=int(lag_r), ganancias=g_r),
     )
     prog.set(0.95, "Guardando")
-    # --- pistas y gráficos
+    # --- pistas y gráficos (evitar recorte >1.0 al guardar en FLAC PCM_16)
+    pico_stems = max(float(np.abs(x).max()) for x in S.values())
+    if pico_stems > 0.995:
+        escala_flac = 0.995 / pico_stems
+        S = {n: (x * escala_flac).astype(np.float32) for n, x in S.items()}
     for n, x in S.items():
         project.guardar_pista(proj, n, x)
     tiene_portada = portada.extraer(entrada, project.ruta(proj, "pistas", "portada.jpg")) or os.path.exists(project.ruta(proj, "pistas", "portada.jpg"))
@@ -180,7 +187,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
     project.escribir_json(project.ruta(proj, "edicion.json"), sug)
     project.escribir_json(project.ruta(proj, "sugerencia.json"), sug)
     meta = dict(id=os.path.basename(os.path.abspath(proj)), titulo=titulo, artista=artista, archivo=entrada,
-                creado=time.strftime("%Y-%m-%dT%H:%M:%S"), calidad=calidad, duracion_s=an["duracion_s"], bpm=an["bpm"],
+                creado=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), calidad=calidad, duracion_s=an["duracion_s"], bpm=an["bpm"],
                 key=key_musical, camelot=camelot,
                 estado="listo", portada=bool(tiene_portada), segundos_analisis=round(time.time() - t_ini))
     project.escribir_json(project.ruta(proj, "proyecto.json"), meta)

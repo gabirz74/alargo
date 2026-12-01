@@ -18,11 +18,21 @@ export function Ajustes(): JSX.Element {
   const tr = useTr()
   const [alm, setAlm] = useState<{ motor: number; modelos: number; proyectos: number; carpeta: string; n: number } | null>(null)
   const [confirmar, setConfirmar] = useState(false)
+  const [patronLocal, setPatronLocal] = useState(ajustes?.patron ?? '')
   const mac = info?.plataforma === 'darwin'
   const cargar = (): void => void window.api.sistema.almacenamiento().then(setAlm)
   useEffect(cargar, [])
+  useEffect(() => {
+    if (ajustes?.patron !== undefined) setPatronLocal(ajustes.patron)
+  }, [ajustes?.patron])
+  useEffect(() => {
+    if (!ajustes || patronLocal === ajustes.patron) return
+    const t = window.setTimeout(() => void guardarAjustes({ patron: patronLocal }), 400)
+    return () => window.clearTimeout(t)
+  }, [patronLocal, ajustes?.patron])
   if (!ajustes) return <div />
   const faltaAlta = ajustes.calidad === 'alta' && motor?.modelos && !motor.modelos.roformer?.listo
+  const esDescargaDirecta = Boolean(actualizacion?.url?.startsWith('https://github.com/gabirz74/alargo/releases/download/'))
   return (
     <div className="flex h-full flex-col">
       <header className={`drag flex h-14 shrink-0 items-center gap-2 pr-4 ${mac ? 'pl-24' : 'pl-4'}`}>
@@ -38,12 +48,14 @@ export function Ajustes(): JSX.Element {
                   <b className="font-semibold text-accent">{tr(`Nueva versión ${actualizacion.nueva} disponible`, `New version ${actualizacion.nueva} available`)}</b>
                   <span className="ml-2 text-soft">{tr(`Tienes la ${actualizacion.actual}`, `Current: ${actualizacion.actual}`)}</span>
                 </div>
-                {actualizacion.url && !actualizando?.activa && (
+                {(actualizacion.url || actualizacion.webUrl) && !actualizando?.activa && (
                   <div className="flex items-center gap-2">
-                    <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
-                      {tr('Actualizar e instalar', 'Update & install')}
-                    </Btn>
-                    <Btn tam="sm" variante="fantasma" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
+                    {esDescargaDirecta && (
+                      <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
+                        {tr('Actualizar e instalar', 'Update & install')}
+                      </Btn>
+                    )}
+                    <Btn tam="sm" variante={esDescargaDirecta ? 'fantasma' : 'primario'} onClick={() => void window.api.sistema.abrirEnlace((actualizacion.webUrl ?? actualizacion.url)!)}>
                       {tr('Descargar manualmente', 'Download manually')}
                     </Btn>
                   </div>
@@ -123,10 +135,10 @@ export function Ajustes(): JSX.Element {
               <Segmentado valor={ajustes.portada} opciones={[{ v: 'marca', t: tr('Con marca', 'Badged') }, { v: 'igual', t: tr('Igual', 'Original') }, { v: 'ninguna', t: tr('Sin portada', 'None') }]} onChange={(v) => void guardarAjustes({ portada: v })} />
             </Fila>
             <Fila etiqueta={tr('Nombre del archivo', 'Filename pattern')} ayuda={tr('Puedes usar {titulo}, {artista} y {bpm}.', 'Available placeholders: {titulo}, {artista}, {bpm}.')}>
-              <input value={ajustes.patron} onChange={(e) => void guardarAjustes({ patron: e.target.value })} className="no-drag h-9 w-56 rounded-xl bg-sunken px-3 text-[13px] outline-none focus:ring-2 focus:ring-accent" />
+              <input value={patronLocal} onChange={(e) => setPatronLocal(e.target.value)} onBlur={() => { if (patronLocal !== ajustes.patron) void guardarAjustes({ patron: patronLocal }) }} className="no-drag h-9 w-56 rounded-xl bg-sunken px-3 text-[13px] outline-none focus:ring-2 focus:ring-accent" />
             </Fila>
             <Fila etiqueta={tr('Carpeta de salida', 'Output folder')} ayuda={ajustes.carpetaSalida}>
-              <Btn tam="sm" onClick={() => void window.api.sistema.carpeta().then((c: string | null) => c && guardarAjustes({ carpetaSalida: c }))}>{tr('Cambiar', 'Change')}</Btn>
+              <Btn tam="sm" onClick={() => void window.api.sistema.carpeta().then((c: string | null) => { if (c) void guardarAjustes({ carpetaSalida: c }) })}>{tr('Cambiar', 'Change')}</Btn>
             </Fila>
             <Fila etiqueta={tr('Preguntar dónde guardar', 'Ask where to save')} ayuda={tr('Si lo apagas, se guarda directamente en la carpeta de salida.', 'When off, exports directly to the output folder.')}>
               <Interruptor etiqueta={tr('Preguntar dónde guardar', 'Ask where to save')} valor={ajustes.preguntarDonde} onChange={(v) => void guardarAjustes({ preguntarDonde: v })} />
@@ -140,9 +152,9 @@ export function Ajustes(): JSX.Element {
             <div className="flex flex-wrap gap-2 border-t border-line py-3">
               <Btn tam="sm" onClick={() => void window.api.sistema.abrirDatos()}>{tr('Abrir carpeta de datos', 'Open data folder')}</Btn>
               {confirmar ? (
-                <Btn tam="sm" variante="peligro" onClick={() => void window.api.motor.desinstalar().then(() => { setConfirmar(false); cargar(); void useStore.getState().refrescarMotor(); avisar(tr('Motor desinstalado. Podrás volver a instalarlo cuando quieras.', 'Engine removed. You can reinstall anytime.'), 'info') })}>{tr('Confirmar: borrar motor y modelos', 'Confirm: remove engine & models')}</Btn>
+                <Btn tam="sm" variante="peligro" disabled={Boolean(instalacion?.activa)} onClick={() => void window.api.motor.desinstalar().then(() => { setConfirmar(false); cargar(); void useStore.getState().refrescarMotor(); avisar(tr('Motor desinstalado. Podrás volver a instalarlo cuando quieras.', 'Engine removed. You can reinstall anytime.'), 'info') })}>{tr('Confirmar: borrar motor y modelos', 'Confirm: remove engine & models')}</Btn>
               ) : (
-                <Btn tam="sm" variante="fantasma" onClick={() => setConfirmar(true)}>{tr('Desinstalar motor y modelos', 'Uninstall engine & models')}</Btn>
+                <Btn tam="sm" variante="fantasma" disabled={Boolean(instalacion?.activa)} onClick={() => setConfirmar(true)}>{tr('Desinstalar motor y modelos', 'Uninstall engine & models')}</Btn>
               )}
             </div>
           </Grupo>

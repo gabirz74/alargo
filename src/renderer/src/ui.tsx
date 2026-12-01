@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTr } from './i18n'
 import { fmtMs, leerTiempo } from './util'
 
 const RUTAS: Record<string, string> = {
@@ -189,12 +190,20 @@ export function Ajuste({ pasos, onPaso, texto }: { pasos: { t: string; d: number
 
 /** Hora exacta editable: escribe «1:23.456» o usa ↑ ↓ (1 ms; con Mayús 10 ms; con Alt 100 ms). */
 export function CampoTiempo({ valor, onChange, etiqueta }: { valor: number; onChange: (t: number) => void; etiqueta: string }): JSX.Element {
+  const tr = useTr()
   const [txt, setTxt] = useState(fmtMs(valor))
   const [editando, setEditando] = useState(false)
+  const canceladoRef = useRef(false)
   useEffect(() => {
     if (!editando) setTxt(fmtMs(valor))
   }, [valor, editando])
   const aplicar = (): void => {
+    if (canceladoRef.current) {
+      canceladoRef.current = false
+      setEditando(false)
+      setTxt(fmtMs(valor))
+      return
+    }
     const t = leerTiempo(txt)
     if (t !== null && Math.abs(t - valor) > 1e-6) onChange(Math.max(0, t))
     setEditando(false)
@@ -203,9 +212,10 @@ export function CampoTiempo({ valor, onChange, etiqueta }: { valor: number; onCh
   return (
     <input
       aria-label={etiqueta}
-      title="Escribe la hora exacta (por ejemplo 1:23.456) o usa ↑ ↓: 1 ms (Mayús 10 ms, Alt 100 ms)"
+      title={tr('Escribe la hora exacta (por ejemplo 1:23.456) o usa ↑ ↓: 1 ms (Mayús 10 ms, Alt 100 ms)', 'Enter exact time (e.g. 1:23.456) or use ↑ ↓: 1 ms (Shift 10 ms, Alt 100 ms)')}
       value={txt}
       onFocus={(e) => {
+        canceladoRef.current = false
         setEditando(true)
         e.currentTarget.select()
       }}
@@ -214,6 +224,7 @@ export function CampoTiempo({ valor, onChange, etiqueta }: { valor: number; onCh
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         else if (e.key === 'Escape') {
+          canceladoRef.current = true
           setTxt(fmtMs(valor))
           setEditando(false)
           ;(e.target as HTMLInputElement).blur()

@@ -131,10 +131,6 @@ class Protocolo(unittest.TestCase):
             p.wait(timeout=10)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Portada(unittest.TestCase):
     def test_extraer_marca_y_exportar(self):
         from PIL import Image
@@ -534,7 +530,7 @@ class Transicion(unittest.TestCase):
                         sf.write(os.path.join(self.output_dir, v + ".wav"), np.zeros((SR, 2), dtype=np.float32), SR)
 
             orig_sep = separate._separador
-            separate._separador = lambda out_dir, autocast=None: FakeSep(out_dir, True if autocast is None else autocast)
+            separate._separador = lambda out_dir, autocast=None, batch=None: FakeSep(out_dir, True if autocast is None else autocast)
             try:
                 prog = common.Progress(1)
                 res = separate.separar(wav_in, os.path.join(d, "work"), "alta", prog)
@@ -600,6 +596,100 @@ class Transicion(unittest.TestCase):
             self.assertEqual(res["proyecto"]["artista"], "DJ Prueba")
             self.assertEqual(res["analisis"]["titulo"], "Mi Canción")
             self.assertEqual(res["analisis"]["artista"], "DJ Prueba")
+
+
+class RegresionesV204(unittest.TestCase):
+    def test_solapar_con_bateria_intro_fx(self):
+        S, an = sintetico(60.0)
+        ed = edicion(
+            intro=dict(join="solapar", cola_s=2.0),
+            fx=dict(intro=dict(bateria=dict(on=True, nivel_db=3.0))),
+        )
+        out, info = render.render(S, an, ed)
+        self.assertGreater(len(out), SR)
+        self.assertGreater(info["duracion_s"], 10.0)
+
+    def test_corte_intro_corta_y_eco_sobre_silencio_y_grid_shift(self):
+        S, an = sintetico(60.0)
+        ed = edicion(
+            grid=dict(shift_s=0.05),
+            intro=dict(bars=1, start_s=2 * T4, extra_pre=0, extra_post=0, join="corte"),
+            song=dict(start_s=2 * T4),
+            acapela=dict(enabled=True, start_s=20 * T4, bars=4),
+            fx=dict(
+                intro=dict(corte=dict(on=True, tiempos=2)),
+                transicion=dict(
+                    silencio=dict(on=True, tiempos=1),
+                    eco=dict(on=True, division=0.5, mezcla_db=-3.0, ping_pong=True),
+                ),
+            ),
+        )
+        out, info = render.render(S, an, ed)
+        self.assertGreater(len(out), SR)
+        ac_seg = next(s for s in info["segmentos"] if s["tipo"] == "acapela")
+        i_ac = int(ac_seg["ini"] * SR)
+        self.assertGreater(float(np.abs(out[max(0, i_ac - int(0.08 * SR)) : i_ac + int(0.3 * SR)]).max()), 0.005)
+
+    def test_outro_reverb_con_cola_corta_y_cortes_salida(self):
+        S, an = sintetico(60.0)
+        ed = edicion(
+            intro=dict(enabled=False, start_s=2 * T4),
+            song=dict(start_s=2 * T4),
+            acapela=dict(enabled=True, start_s=27 * T4, bars=2),
+            cortes_salida=[{"ini_s": 2.0, "fin_s": 4.0}],
+            fx=dict(salida=dict(reverb=dict(on=True, seg=3.0, mezcla=0.5))),
+        )
+        out, info = render.render(S, an, ed)
+        self.assertGreater(len(out), SR)
+        self.assertEqual(len(info["cortes_s"]), 1)
+
+    def test_instrumental_silencio_y_picos_en_el_borde(self):
+        sil = np.zeros((SR * 4, 2), dtype=np.float32)
+        self.assertEqual(dsp.entradas_voz(sil), [])
+        self.assertEqual(dsp.lag_entre(sil, sil), 0)
+        S, _ = sintetico(12.0)
+        p = dsp.picos(S["original"][int(12.0 * SR) :], 100, 1.0, 12.0)
+        self.assertEqual(p["n"], 0)
+        pb = dsp.picos_bandas(S["original"][int(12.0 * SR) :], 100, 12.0)
+        self.assertEqual(pb["bajos"]["n"], 0)
+
+    def test_export_pack_quick_hitter_con_cortes_salida_e_intro_movida(self):
+        from unittest import mock
+        from alargo_engine import common, server
+
+        S, an = sintetico(80.0)
+        an["quick_hitter"] = {"ini_s": 12 * T4, "fin_s": 28 * T4, "compases_cuerpo": 12, "ahorro_s": 32.0}
+        an["titulo"] = "QH"
+        an["artista"] = "DJ"
+        ed = edicion(
+            intro=dict(enabled=True, start_s=18 * T4, bars=4),
+            song=dict(start_s=18 * T4),
+            acapela=dict(enabled=True, start_s=32 * T4, bars=4),
+            cortes_salida=[{"ini_s": 5.0, "fin_s": 7.0}],
+        )
+        with tempfile.TemporaryDirectory() as d:
+            carpeta_sal = os.path.join(d, "sal")
+            with mock.patch("alargo_engine.project.cargar", return_value=(S, an)):
+                res = server.cmd_export_pack(
+                    {
+                        "proyecto": d,
+                        "edicion": ed,
+                        "carpeta": carpeta_sal,
+                        "formato": "wav",
+                        "base_nombre": "QH",
+                        "variantes": ["quick_hitter"],
+                    },
+                    common.Progress(1),
+                )
+                self.assertEqual(len(res["archivos"]), 1)
+                self.assertTrue(os.path.exists(res["archivos"][0]))
+
+                pv = server.cmd_picos_ventana({"proyecto": d, "ini_s": 90.0, "fin_s": 95.0, "pps": 1000, "escala": 1.0}, common.Progress(2))
+                self.assertEqual(pv["original"]["n"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 

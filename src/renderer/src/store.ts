@@ -31,6 +31,8 @@ type Store = {
   ajustes: Ajustes | null
   motor: EstadoMotor | null
   instalacion: Instalacion | null
+  spotify: { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string } | null
+  setSpotify: (v: { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string } | null) => void
   proyectos: Proyecto[]
   abierto: Abierto | null
   preview: Preview
@@ -91,6 +93,7 @@ type Store = {
 }
 
 let idAviso = 1
+let sesionAbierto = 0
 let temporizadorRender: number | undefined
 let temporizadorGuardar: number | undefined
 let renderEnCurso = false
@@ -100,6 +103,14 @@ let ultimoCambio = 0
 let arrastrando = false
 let zonaPendiente: Zona | null = null
 let corteIdx = 0
+
+function programarGuardar(): void {
+  window.clearTimeout(temporizadorGuardar)
+  temporizadorGuardar = window.setTimeout(() => {
+    const b = useStore.getState().abierto
+    if (b) void window.api.proyectos.guardarEdicion(b.id, b.edicion)
+  }, 700)
+}
 
 const leerLS = (k: string, def: string): string => {
   try {
@@ -139,8 +150,11 @@ function sanear(e: Edicion, an: Analisis): void {
   const dur = an.duracion_s
   e.intro.start_s = clamp(e.intro.start_s, 0, Math.max(0, dur - 4))
   if (e.intro.fuente_s !== null && e.intro.fuente_s !== undefined) e.intro.fuente_s = clamp(e.intro.fuente_s, 0, Math.max(0, dur - 4))
-  e.song.start_s = clamp(e.song.start_s, 0, dur - 2)
-  if (e.acapela.start_s !== null) e.acapela.start_s = clamp(e.acapela.start_s, 1, dur - 1)
+  e.song.start_s = clamp(e.song.start_s, 0, Math.max(0, dur - 2))
+  if (e.acapela.start_s !== null) {
+    const minAc = Math.min(1, dur)
+    e.acapela.start_s = clamp(e.acapela.start_s, minAc, Math.max(minAc, dur - 1))
+  }
   e.acapela.bars = clamp(Math.round(e.acapela.bars), 1, 64)
   if (e.outro) {
     e.outro.bars = clamp(Math.round(e.outro.bars), 1, 32)
@@ -160,6 +174,8 @@ export const useStore = create<Store>((set, get) => ({
   ajustes: null,
   motor: null,
   instalacion: null,
+  spotify: null,
+  setSpotify: (spotify) => set({ spotify }),
   proyectos: [],
   abierto: null,
   preview: { info: null, picos: null, vu: null, renderizando: false, error: null },
@@ -211,6 +227,14 @@ export const useStore = create<Store>((set, get) => ({
       set({ actualizando: { activa: true, fase: textoFase, fraction: p.fraction } })
     })
     api.proyectos.alExportar((p: { fraction: number }) => set({ exportando: { activo: true, fraction: p.fraction } }))
+    api.proyectos.alEstadoSpotify((d: { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string }) => {
+      set({ spotify: d })
+      if (d.fase === 'listo') {
+        window.setTimeout(() => {
+          if (get().spotify?.fase === 'listo') set({ spotify: null })
+        }, 1800)
+      }
+    })
     audio.alTerminar(() => set({}))
     await get().refrescarMotor()
   },
@@ -231,20 +255,32 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async instalar(calidad) {
+    if (get().instalacion?.activa) return
     await get().guardarAjustes({ calidad })
     set({ instalacion: { activa: true, fase: 'Preparando', fraction: 0 } })
-    const r = await window.api.motor.instalar(calidad)
-    if (!r.ok) set({ instalacion: { activa: false, fase: '', fraction: 0, error: r.error } })
-    else set({ instalacion: null })
-    await get().refrescarMotor()
+    try {
+      const r = await window.api.motor.instalar(calidad)
+      if (!r.ok) set({ instalacion: { activa: false, fase: '', fraction: 0, error: r.error } })
+      else set({ instalacion: null })
+    } catch (e) {
+      set({ instalacion: { activa: false, fase: '', fraction: 0, error: String(e) } })
+    } finally {
+      await get().refrescarMotor()
+    }
   },
 
   async descargarModelos() {
+    if (get().instalacion?.activa) return
     const calidad = get().ajustes?.calidad ?? 'alta'
     set({ instalacion: { activa: true, fase: 'Descargando modelos', fraction: 0 } })
-    const r = await window.api.motor.modelos(calidad)
-    set({ instalacion: r.ok ? null : { activa: false, fase: '', fraction: 0, error: r.error } })
-    await get().refrescarMotor()
+    try {
+      const r = await window.api.motor.modelos(calidad)
+      set({ instalacion: r.ok ? null : { activa: false, fase: '', fraction: 0, error: r.error } })
+    } catch (e) {
+      set({ instalacion: { activa: false, fase: '', fraction: 0, error: String(e) } })
+    } finally {
+      await get().refrescarMotor()
+    }
   },
 
   async crear(rutas) {
@@ -271,9 +307,20 @@ export const useStore = create<Store>((set, get) => ({
   async abrir(id) {
     const p = get().proyectos.find((x) => x.id === id)
     if (!p || p.estado !== 'listo') return
+    const sesion = ++sesionAbierto
+    window.clearTimeout(temporizadorRender)
+    window.clearTimeout(temporizadorGuardar)
+    renderPendiente = false
+    zonaPendiente = null
+    arrastrando = false
+    audio.liberar()
+    const prev = get().abierto
     set({ vista: 'editor', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
     try {
+      if (prev) await window.api.proyectos.guardarEdicion(prev.id, prev.edicion)
+      if (sesion !== sesionAbierto) return
       const r = await window.api.proyectos.abrir(id)
+      if (sesion !== sesionAbierto) return
       const edicion: Edicion = r.edicion ?? r.sugerencia
       const abierto: Abierto = {
         id,
@@ -299,17 +346,23 @@ export const useStore = create<Store>((set, get) => ({
       set({ abierto })
       get().render()
     } catch (e: any) {
+      if (sesion !== sesionAbierto) return
       set({ vista: 'biblioteca', preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
       get().avisar(tx(get().idioma, 'No se pudo abrir: ', 'Could not open: ') + e.message, 'error')
     }
   },
 
   async cerrar() {
+    ++sesionAbierto
     audio.liberar()
     window.clearTimeout(temporizadorRender)
+    window.clearTimeout(temporizadorGuardar)
+    renderPendiente = false
+    zonaPendiente = null
+    arrastrando = false
     const a = get().abierto
-    if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
     set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
+    if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
     void window.api.proyectos.cerrar()
   },
 
@@ -337,11 +390,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ abierto: { ...a, edicion: nueva, analisis: conRejilla(a, nueva), deshacer, rehacer: [] } })
     window.clearTimeout(temporizadorRender)
     if (!arrastrando) temporizadorRender = window.setTimeout(() => get().render(), 280)
-    window.clearTimeout(temporizadorGuardar)
-    temporizadorGuardar = window.setTimeout(() => {
-      const b = get().abierto
-      if (b) void window.api.proyectos.guardarEdicion(b.id, b.edicion)
-    }, 700)
+    programarGuardar()
   },
 
   deshacer() {
@@ -352,6 +401,7 @@ export const useStore = create<Store>((set, get) => ({
     ultimaClave = ''
     window.clearTimeout(temporizadorRender)
     temporizadorRender = window.setTimeout(() => get().render(), 120)
+    programarGuardar()
   },
 
   rehacer() {
@@ -362,6 +412,7 @@ export const useStore = create<Store>((set, get) => ({
     ultimaClave = ''
     window.clearTimeout(temporizadorRender)
     temporizadorRender = window.setTimeout(() => get().render(), 120)
+    programarGuardar()
   },
 
   restablecer() {
@@ -371,6 +422,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ abierto: { ...a, edicion: clonar(a.sugerencia), analisis: conRejilla(a, a.sugerencia), deshacer: [...a.deshacer.slice(-60), a.edicion], rehacer: [] } })
     window.clearTimeout(temporizadorRender)
     temporizadorRender = window.setTimeout(() => get().render(), 80)
+    programarGuardar()
   },
 
   restablecerSeccion(z) {
@@ -386,7 +438,10 @@ export const useStore = create<Store>((set, get) => ({
       if (z === 'acapela') e.acapela = { ...sug.acapela }
       if (z === 'outro' && sug.outro) e.outro = { ...sug.outro }
       if (z === 'efectos') e.fx = JSON.parse(JSON.stringify(sug.fx))
-      if (z === 'transicion') e.fx.transicion = JSON.parse(JSON.stringify(sug.fx.transicion))
+      if (z === 'transicion') {
+        e.fx.transicion = JSON.parse(JSON.stringify(sug.fx.transicion))
+        e.fx.preset = 'personalizado'
+      }
       if (z === 'sonido') {
         e.crossfade_ms = sug.crossfade_ms
         e.end_fade_ms = sug.end_fade_ms
@@ -463,6 +518,7 @@ export const useStore = create<Store>((set, get) => ({
       const l = (e.cortes_salida ?? []).slice()
       l.splice(i, 1)
       e.cortes_salida = l
+      corteIdx = Math.min(corteIdx, Math.max(0, l.length - 1))
     })
   },
 
@@ -488,7 +544,19 @@ export const useStore = create<Store>((set, get) => ({
     if (!a) return
     const an = a.analisis
     const activo = esQuickHitter(a.edicion, an)
-    const iniObj = an.quick_hitter?.ini_s ?? snapBar(an, a.edicion.song.start_s + 4 * 4 * an.grid.T)
+    const iniSug = an.quick_hitter?.ini_s
+    const iniObj = iniSug !== undefined && iniSug > a.edicion.song.start_s + 2 * 4 * an.grid.T ? iniSug : snapBar(an, a.edicion.song.start_s + 4 * 4 * an.grid.T)
+    if (!activo) {
+      const prueba = clonar(a.edicion)
+      if (!prueba.acapela.enabled && !prueba.outro.enabled) {
+        if (prueba.acapela.start_s !== null) prueba.acapela.enabled = true
+        else prueba.outro.enabled = true
+      }
+      if (!rangoQuickHitter(prueba, an)) {
+        get().avisar(tx(get().idioma, 'No hay suficiente canción tras la intro para un Quick Hitter.', 'Not enough track body after the intro for a Quick Hitter.'), 'info')
+        return
+      }
+    }
     get().cambiar((e) => {
       if (activo) {
         e.cortes = (e.cortes ?? []).filter((c) => !(Math.abs(c.ini_s - iniObj) < 0.6 && c.fin_s - c.ini_s > 4))
@@ -539,13 +607,15 @@ export const useStore = create<Store>((set, get) => ({
       renderPendiente = true
       return
     }
+    const id = a.id
+    const sesion = sesionAbierto
     renderEnCurso = true
     set((s) => ({ preview: { ...s.preview, renderizando: true, error: null } }))
     const edicion = a.edicion
     window.api.proyectos
-      .render(a.id, edicion)
+      .render(id, edicion)
       .then((info: InfoRender) => {
-        if (get().abierto?.id !== a.id) return
+        if (sesion !== sesionAbierto || get().abierto?.id !== id) return
         const quedabaSonando = audio.sonando
         audio.cargarResultado(info.url)
         set({
@@ -565,20 +635,21 @@ export const useStore = create<Store>((set, get) => ({
         }
       })
       .catch((e: Error) => {
+        if (sesion !== sesionAbierto || get().abierto?.id !== id) return
         set((s) => ({ preview: { ...s.preview, renderizando: false, error: e.message.replace(/^Error invoking remote method '[^']+': Error: /, '') } }))
       })
       .finally(() => {
         renderEnCurso = false
         if (renderPendiente) {
           renderPendiente = false
-          get().render()
+          if (sesion === sesionAbierto && get().abierto?.id === id) get().render()
         }
       })
   },
 
   async exportar() {
-    const { abierto, ajustes, idioma } = get()
-    if (!abierto || !ajustes) return
+    const { abierto, ajustes, idioma, exportando } = get()
+    if (!abierto || !ajustes || exportando.activo) return
     const { analisis: an, proyecto } = abierto
     const nombre = ajustes.patron
       .replaceAll('{titulo}', an.titulo || proyecto.titulo)
@@ -600,8 +671,8 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async exportarPack(variantes) {
-    const { abierto, ajustes, idioma } = get()
-    if (!abierto || !ajustes || !variantes.length) return
+    const { abierto, ajustes, idioma, exportando } = get()
+    if (!abierto || !ajustes || !variantes.length || exportando.activo) return
     const { analisis: an, proyecto } = abierto
     const baseRaw = ajustes.patron
       .replaceAll('{titulo}', an.titulo || proyecto.titulo)
@@ -663,7 +734,7 @@ export const useStore = create<Store>((set, get) => ({
 
   async instalarActualizacion() {
     const act = get().actualizacion
-    if (!act?.url || get().actualizando?.activa) return
+    if (!act?.url?.startsWith('https://github.com/gabirz74/alargo/releases/download/') || get().actualizando?.activa) return
     set({ actualizando: { activa: true, fase: tx(get().idioma, 'Descargando actualización…', 'Downloading update…'), fraction: 0 } })
     try {
       const r = await window.api.instalarActualizacion({ url: act.url, sha256: act.sha256 })

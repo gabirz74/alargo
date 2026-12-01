@@ -31,6 +31,7 @@ const api = {
     renombrar: (id: string, t: string, a: string) => inv('proy:renombrar', id, t, a),
     desdeSpotify: (enlace: string, ytUrl?: string) => inv('proy:desde-spotify', enlace, ytUrl),
     buscarSpotify: (enlace: string) => inv('proy:buscar-spotify', enlace),
+    cancelarSpotify: () => inv('proy:cancelar-spotify'),
     alEstadoSpotify: (f: (d: any) => void) => suscribir('spotify:estado', f),
     abrir: (id: string) => inv('proy:abrir', id),
     picosVentana: (id: string, ini: number, fin: number, pps: number, escala: number) => inv('proy:picos-ventana', id, ini, fin, pps, escala),

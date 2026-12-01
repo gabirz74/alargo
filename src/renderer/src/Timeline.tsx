@@ -174,14 +174,17 @@ export function Timeline(): JSX.Element {
       const xPlay = tPlay * actual + PADL - sc.scrollLeft
       const ancla = xPlay > 0 && xPlay < wv ? xPlay : wv / 2
       const tAncla = (ancla + sc.scrollLeft - PADL) / actual
+      const zDestino = nuevo <= fit * 1.001 ? fit : nuevo
       st.setZoom(nuevo <= fit * 1.001 ? 0 : nuevo)
       requestAnimationFrame(() => {
-        sc.scrollLeft = tAncla * nuevo + PADL - ancla
+        sc.scrollLeft = tAncla * zDestino + PADL - ancla
       })
     }
     window.addEventListener('alargo:zoom', h)
     return () => window.removeEventListener('alargo:zoom', h)
   }, [fit])
+
+  useEffect(() => () => ponerArrastre(false), [])
 
   // ------------------------------------------------------------------ picos de detalle (zoom de precisión)
   useEffect(() => {
@@ -191,7 +194,8 @@ export function Timeline(): JSX.Element {
     }
     const quiero = Math.min(4000, Math.max(200, Math.round(pps * 1.5)))
     const vIni = Math.max(0, (scrollX - PADL) / pps)
-    const vFin = vIni + W / pps
+    const vFin = Math.min(dur, vIni + W / pps)
+    if (vFin - vIni < 0.02) return
     const d = detalle.current
     if (d && d.ini <= vIni && d.fin >= vFin && d.pps >= quiero * 0.7) return
     const id = abierto.id
@@ -199,6 +203,7 @@ export function Timeline(): JSX.Element {
       const marg = (vFin - vIni) * 0.75
       const ini = Math.max(0, vIni - marg)
       const fin = Math.min(dur, vFin + marg)
+      if (fin - ini < 0.02) return
       window.api.proyectos
         .picosVentana(id, ini, fin, quiero, abierto.picos.original.escala)
         .then((r: { ini: number; fin: number; pps: number; original: PicosCrudos; voz: PicosCrudos; inst: PicosCrudos; bandas: Record<string, PicosCrudos> }) => {
@@ -1015,12 +1020,16 @@ export function Timeline(): JSX.Element {
         st.anadirCorte(lo, hi)
       } else if (modo === 'outro') {
         const bars = Math.round((hi - lo) / T4(an))
-        st.elegirTrozoOutro(lo)
-        if (bars >= 1) st.cambiar((e) => void (e.outro.bars = clamp(bars, 1, 32)), 'outro-bars')
+        st.cambiar((e) => {
+          e.outro.fuente_s = lo
+          if (bars >= 1) e.outro.bars = clamp(bars, 1, 32)
+        }, 'outro-bars')
       } else {
         const bars = Math.round((hi - lo) / T4(an))
-        st.elegirTrozo(lo)
-        if (bars >= 1) st.cambiar((e) => void (e.intro.bars = clamp(bars, 1, 32)), 'trozo-bars')
+        st.cambiar((e) => {
+          e.intro.fuente_s = Math.abs(lo - e.intro.start_s) < 0.01 ? null : lo
+          if (bars >= 1) e.intro.bars = clamp(bars, 1, 32)
+        }, 'trozo-bars')
       }
       setCursor('default')
       return
@@ -1041,9 +1050,10 @@ export function Timeline(): JSX.Element {
       const x = ev.clientX - r.left
       const tBajo = (x + sc.scrollLeft - PADL) / pps
       const nuevo = clamp(pps * Math.exp(-ev.deltaY * 0.012), fit, ZOOM_MAX)
+      const zDestino = nuevo <= fit * 1.001 ? fit : nuevo
       setZoom(nuevo <= fit * 1.001 ? 0 : nuevo)
       requestAnimationFrame(() => {
-        sc.scrollLeft = tBajo * nuevo + PADL - x
+        sc.scrollLeft = tBajo * zDestino + PADL - x
       })
     } else {
       sc.scrollLeft += Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY

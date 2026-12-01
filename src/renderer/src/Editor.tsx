@@ -21,21 +21,39 @@ function useReproductor(): void {
 }
 
 function Posicion(): JSX.Element {
+  const tr = useTr()
   const [t, setT] = useState(0)
   const [d, setD] = useState(0)
   useEffect(() => {
     let raf = 0
     let ultimo = 0
+    let activo = true
+    const sync = (): void => {
+      setT(audio.tiempo)
+      setD(audio.duracion)
+    }
     const f = (n: number): void => {
-      raf = requestAnimationFrame(f)
+      if (!activo) return
+      raf = 0
       if (n - ultimo > 50) {
         ultimo = n
-        setT(audio.tiempo)
-        setD(audio.duracion)
+        sync()
       }
+      if (audio.sonando) raf = requestAnimationFrame(f)
     }
-    raf = requestAnimationFrame(f)
-    return () => cancelAnimationFrame(raf)
+    const arrancar = (): void => {
+      sync()
+      if (!raf && audio.sonando && activo) raf = requestAnimationFrame(f)
+    }
+    arrancar()
+    const els = [audio.resultado, audio.original]
+    const evs = ['play', 'pause', 'ended', 'seeked', 'loadedmetadata']
+    els.forEach((a) => evs.forEach((ev) => a.addEventListener(ev, arrancar)))
+    return () => {
+      activo = false
+      cancelAnimationFrame(raf)
+      els.forEach((a) => evs.forEach((ev) => a.removeEventListener(ev, arrancar)))
+    }
   }, [])
   const p = d > 0 ? (t / d) * 100 : 0
   return (
@@ -43,7 +61,7 @@ function Posicion(): JSX.Element {
       <span className="num w-[112px] shrink-0 text-[14px]">
         {fmt(t, true)} <span className="text-faint">/ {fmt(d)}</span>
       </span>
-      <input type="range" aria-label="Posición" className="min-w-[120px] flex-1" min={0} max={Math.max(0.1, d)} step={0.01} value={t} style={{ ['--p' as string]: `${p}%` }} onChange={(e) => audio.ir(parseFloat(e.target.value))} />
+      <input type="range" aria-label={tr('Posición', 'Position')} className="min-w-[120px] flex-1" min={0} max={Math.max(0.1, d)} step={0.01} value={t} style={{ ['--p' as string]: `${p}%` }} onChange={(e) => audio.ir(parseFloat(e.target.value))} />
     </>
   )
 }
@@ -66,26 +84,42 @@ function MedidorNiveles(): JSX.Element | null {
     let last = 0
     let sL = -60
     let sR = -60
+    let activo = true
     const tick = (now: number): void => {
-      raf = requestAnimationFrame(tick)
-      if (now - last < 38) return
-      last = now
-      const vu = useStore.getState().preview.vu
-      if (audio.sonando && audio.modo === 'resultado' && vu && vu.n > 0) {
-        const idx = Math.min(vu.n - 1, Math.max(0, Math.floor(audio.tiempo * vu.fps)))
-        const rL = vu.datos[2 * idx] ?? -60
-        const rR = vu.datos[2 * idx + 1] ?? -60
-        sL = Math.max(rL, sL - 2.2)
-        sR = Math.max(rR, sR - 2.2)
-      } else {
-        sL = Math.max(-60, sL - 3.5)
-        sR = Math.max(-60, sR - 3.5)
+      if (!activo) return
+      raf = 0
+      if (now - last >= 38) {
+        last = now
+        const vu = useStore.getState().preview.vu
+        if (audio.sonando && audio.modo === 'resultado' && vu && vu.n > 0) {
+          const idx = Math.min(vu.n - 1, Math.max(0, Math.floor(audio.tiempo * vu.fps)))
+          const rL = vu.datos[2 * idx] ?? -60
+          const rR = vu.datos[2 * idx + 1] ?? -60
+          sL = Math.max(rL, sL - 2.2)
+          sR = Math.max(rR, sR - 2.2)
+        } else {
+          sL = Math.max(-60, sL - 3.5)
+          sR = Math.max(-60, sR - 3.5)
+        }
+        setLr([sL, sR])
       }
-      setLr([sL, sR])
+      if ((audio.sonando && audio.modo === 'resultado') || sL > -60 || sR > -60) {
+        raf = requestAnimationFrame(tick)
+      }
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [])
+    const arrancar = (): void => {
+      if (!raf && activo) raf = requestAnimationFrame(tick)
+    }
+    arrancar()
+    audio.resultado.addEventListener('play', arrancar)
+    audio.resultado.addEventListener('seeked', arrancar)
+    return () => {
+      activo = false
+      cancelAnimationFrame(raf)
+      audio.resultado.removeEventListener('play', arrancar)
+      audio.resultado.removeEventListener('seeked', arrancar)
+    }
+  }, [preview.vu])
 
   const niv = preview.info?.niveles
   if (!preview.info) return null
@@ -276,6 +310,7 @@ function Resumen(): JSX.Element | null {
   const info = useStore((s) => s.preview.info)
   const ab = useStore((s) => s.abierto)
   const escuchar = useStore((s) => s.escucharZona)
+  const idioma = useIdioma()
   const tr = useTr()
   if (!info || !ab) return null
   const t4 = T4(ab.analisis)
@@ -313,7 +348,7 @@ function Resumen(): JSX.Element | null {
                   <b className="font-semibold">{nombres[p.tipo]}</b>
                   <span className="num ml-2 text-soft">
                     {fmt(p.ini)}–{fmt(p.fin)}
-                    {p.tipo !== 'cancion' ? ` · ${String(n).replace('.', ',')} ${tr('compases', 'bars')}` : nCortes ? ` · ${nCortes} ${nCortes === 1 ? tr('corte', 'cut') : tr('cortes', 'cuts')}` : ''}
+                    {p.tipo !== 'cancion' ? ` · ${idioma === 'en' ? n : String(n).replace('.', ',')} ${tr('compases', 'bars')}` : nCortes ? ` · ${nCortes} ${nCortes === 1 ? tr('corte', 'cut') : tr('cortes', 'cuts')}` : ''}
                   </span>
                 </span>
               </button>
@@ -333,11 +368,29 @@ export function Editor(): JSX.Element {
   const mac = info?.plataforma === 'darwin'
   const [panel, setPanel] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const refAbierto = useRef(abierto)
   refAbierto.current = abierto
 
   useEffect(() => {
+    if (!menuAbierto) return
+    const onDown = (e: PointerEvent): void => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuAbierto(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setMenuAbierto(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menuAbierto])
+
+  useEffect(() => {
     const h = (e: KeyboardEvent): void => {
+      if (document.querySelector('[role="dialog"]')) return
       const t = e.target as HTMLElement
       const tipoInput = t?.tagName === 'INPUT' ? (t as HTMLInputElement).type : ''
       if (t?.tagName === 'TEXTAREA' || t?.isContentEditable || (t?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(tipoInput))) return
@@ -362,7 +415,7 @@ export function Editor(): JSX.Element {
         rehacer()
       } else if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault()
-        void exportar()
+        if (!st.exportando.activo) void exportar()
       } else if (mod) {
         return
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -371,7 +424,7 @@ export function Editor(): JSX.Element {
         const paso = e.altKey && ab ? T4(ab.analisis) : e.shiftKey ? 1 : 5
         audio.saltar(s * paso)
         hecho()
-      } else if (e.key === 'Home' || e.key === 'Enter') {
+      } else if (e.key === 'Home' || (e.key === 'Enter' && !['BUTTON', 'SUMMARY', 'A', 'SELECT'].includes(t?.tagName))) {
         audio.alInicio()
         hecho()
       } else if (e.key === 'End') {
@@ -440,7 +493,7 @@ export function Editor(): JSX.Element {
   if (!abierto) {
     return (
       <div className="grid h-full place-items-center text-soft">
-        <span className="pulso">Abriendo la canción…</span>
+        <span className="pulso">{tr('Abriendo la canción…', 'Opening track…')}</span>
       </div>
     )
   }
@@ -458,7 +511,7 @@ export function Editor(): JSX.Element {
         <div className="ml-1 min-w-0">
           <div className="display truncate text-[17px] font-semibold leading-tight">{an.titulo || proyecto.titulo}</div>
           <div className="truncate text-[12px] leading-tight text-soft">
-            {an.artista || tr('Artista desconocido', 'Unknown artist')} · <span className="num">{an.bpm.toString().replace('.', ',')} BPM</span>
+            {an.artista || tr('Artista desconocido', 'Unknown artist')} · <span className="num">{idioma === 'en' ? an.bpm : an.bpm.toString().replace('.', ',')} BPM</span>
             {an.camelot && <span className="num" title={an.key ? `${tr('Tonalidad', 'Key')} ${an.key}` : undefined}> · {an.camelot}</span>}
           </div>
         </div>
@@ -475,10 +528,10 @@ export function Editor(): JSX.Element {
         </div>
         <BtnIcono n="deshacer" titulo={tr('Deshacer (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')} onClick={deshacer} disabled={!d.length} />
         <BtnIcono n="rehacer" titulo={tr('Rehacer (Cmd/Ctrl+Mayús+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')} onClick={rehacer} disabled={!r.length} />
-        <div className="relative">
+        <div ref={menuRef} className="relative">
           <BtnIcono n="puntos" titulo={tr('Más opciones', 'More options')} onClick={() => setMenuAbierto((v) => !v)} />
           {menuAbierto && (
-            <div className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl" onMouseLeave={() => setMenuAbierto(false)}>
+            <div className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl">
               <button type="button" className="no-drag flex w-full items-center gap-2 px-4 py-2 text-[13px] hover:bg-sunken" onClick={() => { restablecer(); setMenuAbierto(false) }}>
                 <Icono n="repetir" size={15} />
                 {tr('Volver a la propuesta de la IA', 'Reset to AI suggestion')}

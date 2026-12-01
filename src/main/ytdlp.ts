@@ -4,6 +4,13 @@ import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { dirs } from './paths'
+
+function ffmpegArgs(): string[] {
+  const binDir = join(dirs().engine, 'bin')
+  const ff = join(binDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+  return existsSync(ff) ? ['--ffmpeg-location', binDir] : []
+}
 
 function ytdlpBin(): string {
   const plat = `${process.platform}-${process.arch}`
@@ -25,7 +32,7 @@ function preparar(): void {
   listo = true
 }
 
-function ejecutar(args: string[], signal?: AbortSignal): Promise<string> {
+function ejecutar(args: string[], signal?: AbortSignal, timeoutMs = 90_000): Promise<string> {
   preparar()
   return new Promise((resolve, reject) => {
     const bin = ytdlpBin()
@@ -33,6 +40,11 @@ function ejecutar(args: string[], signal?: AbortSignal): Promise<string> {
       return reject(new Error('yt-dlp no está instalado. Ejecuta npm run fetch-tools antes de distribuir.'))
     }
     const proc = spawn(bin, args, { windowsHide: true })
+    let expiro = false
+    const timer = setTimeout(() => {
+      expiro = true
+      proc.kill()
+    }, timeoutMs)
     if (signal) {
       const parar = (): void => { proc.kill() }
       signal.addEventListener('abort', parar, { once: true })
@@ -42,21 +54,26 @@ function ejecutar(args: string[], signal?: AbortSignal): Promise<string> {
     const errTrozos: string[] = []
     proc.stderr.on('data', (d: Buffer) => errTrozos.push(d.toString()))
     proc.on('close', (code) => {
+      clearTimeout(timer)
       if (signal?.aborted) return reject(new Error('Cancelado'))
+      if (expiro) return reject(new Error('La búsqueda en YouTube tardó demasiado'))
       if (code !== 0) {
         const msg = errTrozos.join('').trim() || `yt-dlp terminó con código ${code}`
         return reject(new Error(msg.slice(-300)))
       }
       resolve(Buffer.concat(trozos).toString('utf8'))
     })
-    proc.on('error', reject)
+    proc.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
   })
 }
 
 /** Busca en YouTube con yt-dlp y devuelve los resultados como JSON bruto. */
 export async function buscarEnYoutube(consulta: string, n = 8, signal?: AbortSignal): Promise<Record<string, unknown>[]> {
   const salida = await ejecutar(
-    ['--encoding', 'utf-8', '--ignore-config', '--no-warnings', '-q', '--flat-playlist', '-j', `ytsearch${n}:${consulta}`],
+    ['--encoding', 'utf-8', '--ignore-config', '--no-warnings', '-q', '--flat-playlist', '-j', '--', `ytsearch${n}:${consulta}`],
     signal
   )
   return salida.trim().split(/\r?\n/).filter(Boolean).flatMap((l) => {
@@ -81,15 +98,22 @@ export async function descargarAudio(
       '--encoding', 'utf-8',
       '--ignore-config', '--no-warnings',
       '--no-playlist', '--socket-timeout', '20',
+      ...ffmpegArgs(),
       '-f', 'bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio',
       '--newline', '--progress',
       '--progress-template', 'download:PCT %(progress._percent_str)s',
       '-P', dirTmp, '-o', 'audio.%(ext)s',
+      '--',
       url
     ]
     const proc = spawn(bin, args, { windowsHide: true })
+    let expiro = false
+    const timer = setTimeout(() => {
+      expiro = true
+      proc.kill()
+    }, 240_000)
     if (signal) {
-      const parar = (): void => { proc.kill(); reject(new Error('Cancelado')) }
+      const parar = (): void => { proc.kill() }
       signal.addEventListener('abort', parar, { once: true })
     }
     proc.stdout.on('data', (d: Buffer) => {
@@ -101,11 +125,16 @@ export async function descargarAudio(
     const errTrozos: string[] = []
     proc.stderr.on('data', (d: Buffer) => errTrozos.push(d.toString()))
     proc.on('close', (code) => {
-      if (signal?.aborted) return
+      clearTimeout(timer)
+      if (signal?.aborted) return reject(new Error('Cancelado'))
+      if (expiro) return reject(new Error('La descarga de audio tardó demasiado'))
       if (code !== 0) return reject(new Error((errTrozos.join('').trim() || `yt-dlp terminó con código ${code}`).slice(-300)))
       resolve()
     })
-    proc.on('error', reject)
+    proc.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
   })
 
   const archivos = readdirSync(dirTmp)

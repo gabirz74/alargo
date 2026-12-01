@@ -168,7 +168,19 @@ export async function instalarMotor(
           )
           await ejecutar(
             uv,
-            ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '--extra-index-url', 'https://download.pytorch.org/whl/cu126', '-r', archivoReq('cuda')],
+            [
+              'pip',
+              'install',
+              '--python',
+              pythonDelEntorno(),
+              '--no-cache',
+              '--index-url',
+              'https://download.pytorch.org/whl/cu126',
+              '--extra-index-url',
+              'https://pypi.org/simple',
+              '-r',
+              archivoReq('cuda')
+            ],
             env,
             alLog
           )
@@ -188,7 +200,7 @@ export async function instalarMotor(
             /* opcional */
           }
           fallbackCpu = true
-          rmSync(d.venv, { recursive: true, force: true })
+          rmSync(d.venv, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
           await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})
           await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cpu')], env, alLog)
           modoFinal = 'cpu'
@@ -224,8 +236,8 @@ export async function descargarModelos(
 
 export function desinstalarMotor(): void {
   const d = dirs()
-  rmSync(d.venv, { recursive: true, force: true })
-  rmSync(d.python, { recursive: true, force: true })
-  rmSync(d.models, { recursive: true, force: true })
+  rmSync(d.venv, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+  rmSync(d.python, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+  rmSync(d.models, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
   invalidarTamanoMotor()
 }

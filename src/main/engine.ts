@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -49,6 +49,9 @@ export class Motor {
       const p = spawn(py, ['-X', 'utf8', '-u', '-m', 'alargo_engine'], { cwd: src, env, windowsHide: true })
       this.proc = p
       let vivo = false
+      p.stdin.on('error', (err) => {
+        if (this.proc === p) this.fallar(new Error('No se pudo escribir al motor: ' + err.message))
+      })
       p.on('error', (e) => {
         this.listo = null
         this.proc = null
@@ -103,11 +106,29 @@ export class Motor {
 
   async pedir<T = any>(cmd: string, args: Record<string, unknown> = {}, onProgress?: (p: Progreso) => void): Promise<T> {
     await this.arrancar()
+    const proc = this.proc
+    if (!proc || !proc.stdin.writable) throw new Error('El motor no está listo para recibir órdenes')
     const id = this.siguiente++
     return new Promise<T>((resolve, reject) => {
       this.pendientes.set(id, { resolve, reject, onProgress })
-      this.proc?.stdin.write(JSON.stringify({ id, cmd, args }) + '\n')
+      try {
+        proc.stdin.write(JSON.stringify({ id, cmd, args }) + '\n')
+      } catch (e: any) {
+        this.pendientes.delete(id)
+        reject(new Error('No se pudo enviar orden al motor: ' + e.message))
+      }
     })
+  }
+
+  private terminarArbol(p: ChildProcessWithoutNullStreams): void {
+    if (process.platform === 'win32' && p.pid) {
+      execFile('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }, () => {})
+    }
+    try {
+      p.kill()
+    } catch {
+      /* ya detenido */
+    }
   }
 
   parar(): void {
@@ -117,19 +138,20 @@ export class Motor {
     this.listo = null
     if (p) {
       try {
-        p.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n')
+        if (p.stdin.writable) p.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n')
       } catch {
         /* ya cerrado */
       }
-      setTimeout(() => p.kill(), 800)
+      setTimeout(() => this.terminarArbol(p), 800)
     }
   }
 
   matar(): void {
     this.fallar(new Error('Cancelado'))
-    this.proc?.kill()
+    const p = this.proc
     this.proc = null
     this.listo = null
+    if (p) this.terminarArbol(p)
   }
 }
 

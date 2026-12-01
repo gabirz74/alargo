@@ -6,6 +6,7 @@ import { registrarIpc } from './ipc'
 import { registrarEsquema, servirMedia } from './media'
 import { pararMotores } from './engine'
 import { motorSrc, uvPath } from './paths'
+import { pararAnalisisEnCurso } from './projects'
 import { leerAjustes } from './settings'
 
 if (process.env.ALARGO_HOME) app.setPath('userData', process.env.ALARGO_HOME)
@@ -108,5 +109,8 @@ if (unica) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
-  app.on('before-quit', () => pararMotores())
+  app.on('before-quit', () => {
+    pararAnalisisEnCurso()
+    pararMotores()
+  })
 }

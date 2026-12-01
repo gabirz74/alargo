@@ -93,14 +93,20 @@ export function normalizarCortes(c: { ini_s: number; fin_s: number }[]): { ini_s
 }
 
 /** Rango de corte sugerido para convertir la canción en Quick Hitter (versión corta). */
+function inicioQuickHitter(ed: Edicion, an: Analisis): number {
+  const sugerido = an.quick_hitter?.ini_s
+  if (sugerido !== undefined && sugerido > ed.song.start_s + 2 * T4(an)) return sugerido
+  return snapBar(an, ed.song.start_s + 16 * T4(an))
+}
+
 export function rangoQuickHitter(ed: Edicion, an: Analisis): { ini_s: number; fin_s: number } | null {
   const fin = ed.acapela.enabled && ed.acapela.start_s !== null ? ed.acapela.start_s : an.duracion_s
-  const ini = an.quick_hitter?.ini_s ?? snapBar(an, ed.song.start_s + 16 * T4(an))
+  const ini = inicioQuickHitter(ed, an)
   if (fin - ini < Math.max(8, 6 * T4(an))) return null
   return { ini_s: ini, fin_s: fin }
 }
 
 export function esQuickHitter(ed: Edicion, an: Analisis): boolean {
-  const iniObj = an.quick_hitter?.ini_s ?? snapBar(an, ed.song.start_s + 16 * T4(an))
+  const iniObj = inicioQuickHitter(ed, an)
   return (ed.cortes ?? []).some((c) => Math.abs(c.ini_s - iniObj) < 0.6 && c.fin_s - c.ini_s > 4)
 }

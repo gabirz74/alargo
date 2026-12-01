@@ -126,33 +126,25 @@ function Soltar({ compacto }: { compacto?: boolean }): JSX.Element {
   )
 }
 
-type EstadoSpotify = { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string }
 type CandidatoYt = { url: string; titulo: string; canal: string; duracionS: number; puntos: number }
 
 function EntradaSpotify(): JSX.Element {
   const tr = useTr()
-  const [abierto, setAbierto] = useState(false)
+  const estado = useStore((s) => s.spotify)
+  const setEstado = useStore((s) => s.setSpotify)
+  const activo = estado?.fase === 'buscando' || estado?.fase === 'descargando'
+  const [abierto, setAbierto] = useState(activo)
   const [enlace, setEnlace] = useState('')
-  const [estado, setEstado] = useState<EstadoSpotify | null>(null)
-  const [activo, setActivo] = useState(false)
   const [buscandoOpc, setBuscandoOpc] = useState(false)
   const [candidatos, setCandidatos] = useState<CandidatoYt[] | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const desuscribir = window.api.proyectos.alEstadoSpotify((d: EstadoSpotify) => {
-      setEstado(d)
-      if (d.fase === 'listo') {
-        setActivo(false)
-        setEnlace('')
-        setCandidatos(null)
-        window.setTimeout(() => { setEstado(null); setAbierto(false) }, 1500)
-      } else if (d.fase === 'error') {
-        setActivo(false)
-      }
-    })
-    return desuscribir
-  }, [])
+    if (estado?.fase === 'listo') {
+      setEnlace('')
+      setCandidatos(null)
+    }
+  }, [estado?.fase])
 
   useEffect(() => {
     if (abierto) window.setTimeout(() => inputRef.current?.focus(), 50)
@@ -161,8 +153,7 @@ function EntradaSpotify(): JSX.Element {
   const enviar = (ytUrl?: string): void => {
     const url = enlace.trim()
     if (!url || activo || buscandoOpc) return
-    setActivo(true)
-    setEstado(null)
+    setEstado({ fase: 'buscando', mensaje: tr('Buscando enlace…', 'Fetching track…') })
     setCandidatos(null)
     void window.api.proyectos.desdeSpotify(url, ytUrl)
   }
@@ -173,18 +164,23 @@ function EntradaSpotify(): JSX.Element {
     setBuscandoOpc(true)
     setEstado({ fase: 'buscando', mensaje: tr('Buscando versiones en YouTube…', 'Searching YouTube versions…') })
     setCandidatos(null)
-    const r = await window.api.proyectos.buscarSpotify(url)
-    setBuscandoOpc(false)
-    if (!r.ok) {
-      setEstado({ fase: 'error', error: r.error ?? tr('No se pudieron buscar versiones', 'Could not fetch versions') })
-      return
+    try {
+      const r = await window.api.proyectos.buscarSpotify(url)
+      if (!r.ok) {
+        setEstado({ fase: 'error', error: r.error ?? tr('No se pudieron buscar versiones', 'Could not fetch versions') })
+        return
+      }
+      if (!r.candidatos?.length) {
+        setEstado({ fase: 'error', error: tr('No se encontraron coincidencias fiables en YouTube.', 'No reliable YouTube match found.') })
+        return
+      }
+      setEstado(null)
+      setCandidatos(r.candidatos)
+    } catch (e: any) {
+      setEstado({ fase: 'error', error: e?.message ?? tr('No se pudieron buscar versiones', 'Could not fetch versions') })
+    } finally {
+      setBuscandoOpc(false)
     }
-    if (!r.candidatos?.length) {
-      setEstado({ fase: 'error', error: tr('No se encontraron coincidencias fiables en YouTube.', 'No reliable YouTube match found.') })
-      return
-    }
-    setEstado(null)
-    setCandidatos(r.candidatos)
   }
 
   const faseMensaje = (): string => {
@@ -225,7 +221,19 @@ function EntradaSpotify(): JSX.Element {
         <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!enlace.trim() || activo || buscandoOpc} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
           {buscandoOpc ? '…' : tr('Elegir versión', 'Pick audio')}
         </Btn>
-        {!activo && !buscandoOpc && (
+        {activo || buscandoOpc ? (
+          <Btn
+            tam="sm"
+            variante="fantasma"
+            onClick={() => {
+              void window.api.proyectos.cancelarSpotify()
+              setBuscandoOpc(false)
+              setEstado(null)
+            }}
+          >
+            {tr('Cancelar', 'Cancel')}
+          </Btn>
+        ) : (
           <BtnIcono n="cerrar" titulo={tr('Cerrar', 'Close')} onClick={() => { setAbierto(false); setEnlace(''); setEstado(null); setCandidatos(null) }} />
         )}
       </div>
@@ -460,13 +468,19 @@ export function Biblioteca(): JSX.Element {
                 </div>
                 {!actualizando?.activa && (
                   <div className="flex items-center gap-2">
-                    {actualizacion.url && (
+                    {(actualizacion.url || actualizacion.webUrl) && (
                       <>
-                        <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
-                          {tr('Actualizar e instalar', 'Update & install')}
-                        </Btn>
-                        <Btn tam="sm" variante="fantasma" onClick={() => void window.api.sistema.abrirEnlace(actualizacion.url)}>
-                          {tr('Manual', 'Manual')}
+                        {actualizacion.url?.startsWith('https://github.com/gabirz74/alargo/releases/download/') && (
+                          <Btn tam="sm" variante="primario" icono="bajar" onClick={() => void instalarActualizacion()}>
+                            {tr('Actualizar e instalar', 'Update & install')}
+                          </Btn>
+                        )}
+                        <Btn
+                          tam="sm"
+                          variante={actualizacion.url?.startsWith('https://github.com/gabirz74/alargo/releases/download/') ? 'fantasma' : 'primario'}
+                          onClick={() => void window.api.sistema.abrirEnlace((actualizacion.webUrl ?? actualizacion.url)!)}
+                        >
+                          {actualizacion.url?.startsWith('https://github.com/gabirz74/alargo/releases/download/') ? tr('Manual', 'Manual') : tr('Descargar', 'Download')}
                         </Btn>
                       </>
                     )}

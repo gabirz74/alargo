@@ -1,4 +1,5 @@
 """Separación de pistas con modelos locales (audio-separator): BS-Roformer (voz) y Demucs (batería, bajo, resto)."""
+import gc
 import os
 import sys
 
@@ -119,7 +120,7 @@ def info_dispositivo():
         return dict(dispositivo="cpu", gpu=None, fp16=False)
 
 
-def _separador(dir_salida, autocast=None):
+def _separador(dir_salida, autocast=None, batch=None):
     import torch
     from audio_separator.separator import Separator
 
@@ -130,8 +131,18 @@ def _separador(dir_salida, autocast=None):
         except Exception:
             pass
     usar_autocast = (_cuda_soporta_fp16() if autocast is None else bool(autocast)) if dev == "cuda" else False
-    # En GPU (CUDA/MPS) el batching acelera MDX/Demucs; `use_soundfile=True` evita la sobrecarga de pydub al guardar WAV.
-    batch = 4 if dev in ("cuda", "mps") else 1
+    # Ajustar batch en GPUs con <= 6.5 GB de VRAM (ej. GTX 1660 Super) para evitar OOM.
+    if batch is None:
+        batch = 4 if dev in ("cuda", "mps") else 1
+        if dev == "cuda":
+            try:
+                vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+                if vram_gb <= 4.5:
+                    batch = 1
+                elif vram_gb <= 6.5:
+                    batch = 2
+            except Exception:
+                pass
     sep = Separator(
         output_dir=dir_salida,
         output_format="WAV",
@@ -143,8 +154,23 @@ def _separador(dir_salida, autocast=None):
         demucs_params={"segment_size": "Default", "shifts": 0, "overlap": 0.25, "segments_enabled": True},
         mdxc_params={"segment_size": 256, "override_model_segment_size": False, "batch_size": batch, "overlap": 2, "pitch_shift": 0},
     )
-    print(f"[alargo] separator device={getattr(sep, 'torch_device', dev)} autocast={usar_autocast}", file=sys.stderr, flush=True)
+    print(f"[alargo] separator device={getattr(sep, 'torch_device', dev)} autocast={usar_autocast} batch={batch}", file=sys.stderr, flush=True)
     return sep
+
+
+def _liberar_gpu(sep=None):
+    try:
+        if sep is not None:
+            del sep
+        gc.collect()
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        elif hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):
+            torch.mps.empty_cache()
+    except Exception:
+        pass
 
 
 def _wav_valido(ruta):
@@ -200,6 +226,7 @@ def separar(wav, dir_trabajo, calidad, prog):
         sep.load_model(modelo)
         intento_fp16 = bool(getattr(sep, "use_autocast", False))
         ok = False
+        reintentar_oom = False
         try:
             sep.separate(wav, nombres)
             ok = all(
@@ -208,21 +235,35 @@ def separar(wav, dir_trabajo, calidad, prog):
                 for v in nombres.values()
             )
         except Exception as e:
-            if not intento_fp16:
+            msg = str(e).lower()
+            if "out of memory" in msg or "cuda" in msg:
+                reintentar_oom = True
+                print(f"[alargo] fallo en GPU ({e}), reintentando con batch=1 en FP32", file=sys.stderr, flush=True)
+            elif not intento_fp16:
                 raise
-            print(f"[alargo] error con autocast FP16 ({e}), reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
+            else:
+                print(f"[alargo] error con autocast FP16 ({e}), reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
+        finally:
+            _liberar_gpu(sep)
+            sep = None
 
         if not ok:
-            if not intento_fp16:
+            if not intento_fp16 and not reintentar_oom:
                 for v in nombres.values():
                     p = os.path.join(dir_trabajo, v + ".wav")
                     if not os.path.exists(p):
                         raise RuntimeError(f"El modelo no generó la pista {v}")
                 raise RuntimeError("El modelo generó audio con valores no válidos (NaN/Inf)")
-            print("[alargo] pista no finita (NaN/Inf) o incompleta, reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
-            sep2 = _separador(dir_trabajo, autocast=False)
-            sep2.load_model(modelo)
-            sep2.separate(wav, nombres)
+            print("[alargo] reintentando separación en FP32 con batch=1", file=sys.stderr, flush=True)
+            _barras.update(n=barras, i=0)
+            prog.last = -1.0
+            sep2 = _separador(dir_trabajo, autocast=False, batch=1)
+            try:
+                sep2.load_model(modelo)
+                sep2.separate(wav, nombres)
+            finally:
+                _liberar_gpu(sep2)
+                sep2 = None
 
         for v in nombres.values():
             p = os.path.join(dir_trabajo, v + ".wav")

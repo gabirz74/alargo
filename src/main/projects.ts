@@ -135,6 +135,7 @@ export function crearDesdeTemporal(
 
 const cola: string[] = []
 const entradaRespaldo = new Map<string, string>()
+const borrados = new Set<string>()
 let corriendo: { id: string; motor: Motor } | null = null
 
 async function siguiente(): Promise<void> {
@@ -169,6 +170,7 @@ async function siguiente(): Promise<void> {
       }
     )
     const meta = r.proyecto as Proyecto
+    if (borrados.has(id) || !existsSync(dirProyecto(id))) return
     const archivoPrev = p.archivo
     Object.assign(p, meta, { estado: 'listo' as const, progreso: 1, error: undefined })
     if (alt || esFuenteTemp) {
@@ -188,6 +190,7 @@ async function siguiente(): Promise<void> {
     enMemoria.delete(id)
     avisar({ ...p })
   } catch (e: any) {
+    if (borrados.has(id) || !existsSync(dirProyecto(id))) return
     p.estado = 'error'
     p.error = e.message === 'Cancelado' ? 'Análisis cancelado' : e.message
     escribirMeta(p)
@@ -240,6 +243,9 @@ export function reanalizar(id: string, calidad?: 'alta' | 'rapida'): void {
 }
 
 export function borrar(id: string): void {
+  borrados.add(id)
+  const qi = cola.indexOf(id)
+  if (qi >= 0) cola.splice(qi, 1)
   if (corriendo?.id === id) corriendo.motor.matar()
   enMemoria.delete(id)
   rmSync(dirProyecto(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -249,8 +255,20 @@ export function borrar(id: string): void {
 export function renombrar(id: string, titulo: string, artista: string): void {
   const m = leerMeta(id)
   if (!m) return
-  escribirMeta({ ...m, titulo, artista })
-  avisar({ ...m, titulo, artista })
+  const act = { ...m, titulo, artista }
+  escribirMeta(act)
+  const anPath = join(dirProyecto(id), 'analisis.json')
+  try {
+    if (existsSync(anPath)) {
+      const an = JSON.parse(readFileSync(anPath, 'utf8'))
+      an.titulo = titulo
+      an.artista = artista
+      writeFileSync(anPath, JSON.stringify(an, null, 1))
+    }
+  } catch {
+    /* actualización opcional */
+  }
+  avisar(act)
 }
 
 export function leerEdicion(id: string): any {

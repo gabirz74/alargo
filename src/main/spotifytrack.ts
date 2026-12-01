@@ -142,10 +142,10 @@ function puntuarCandidato(c: Record<string, unknown>, pista: PistaSpotify): numb
     }
   }
 
-  const tituloLimpio = tituloOrig.replace(/[^a-z0-9 ]/g, '').trim()
+  const tituloLimpio = tituloOrig.replace(/[^\p{L}\p{N} ]/gu, '').trim()
   if (tituloLimpio.length >= 4 && titulo.includes(tituloLimpio.slice(0, Math.min(tituloLimpio.length, 12)))) pts += 15
   for (const a of pista.artistas) {
-    const aL = sinDiacriticos(a.toLowerCase()).replace(/[^a-z0-9 ]/g, '').trim()
+    const aL = sinDiacriticos(a.toLowerCase()).replace(/[^\p{L}\p{N} ]/gu, '').trim()
     if (aL.length >= 2 && (titulo.includes(aL) || canal.includes(aL))) { pts += 10; break }
   }
 

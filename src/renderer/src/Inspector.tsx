@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useTr } from './i18n'
+import { useEffect, useRef, useState } from 'react'
+import { useIdioma, useTr } from './i18n'
 import { useStore } from './store'
 import type { Fuente } from './types'
 import { Ajuste, Btn, CampoTiempo, Chip, Deslizador, Fila, Interruptor, Segmentado, Seccion } from './ui'
@@ -85,6 +85,22 @@ type DefEfecto = { clave: string; titulo: string; ayuda: string; on: boolean; on
 function ZonaFx({ efectos }: { efectos: DefEfecto[] }): JSX.Element {
   const tr = useTr()
   const [abierto, setAbierto] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!abierto) return
+    const onDown = (e: PointerEvent): void => {
+      if (!menuRef.current?.contains(e.target as Node)) setAbierto(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setAbierto(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [abierto])
   const activos = efectos.filter((e) => e.on)
   const apagados = efectos.filter((e) => !e.on)
   return (
@@ -95,13 +111,13 @@ function ZonaFx({ efectos }: { efectos: DefEfecto[] }): JSX.Element {
         </Efecto>
       ))}
       {apagados.length > 0 && (
-        <div className="relative mt-2">
+        <div ref={menuRef} className="relative mt-2">
           <button type="button" onClick={() => setAbierto((v) => !v)} className="no-drag flex items-center gap-1.5 text-[12px] text-soft hover:text-ink">
             <span className="grid h-5 w-5 place-items-center rounded-full bg-sunken text-[14px] leading-none">+</span>
             {tr('Añadir efecto', 'Add effect')}
           </button>
           {abierto && (
-            <div className="absolute left-0 top-full z-40 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl" onMouseLeave={() => setAbierto(false)}>
+            <div className="absolute left-0 top-full z-40 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl">
               {apagados.map((ef) => (
                 <button key={ef.clave} type="button" className="no-drag w-full px-4 py-2 text-left text-[13px] hover:bg-sunken" title={ef.ayuda} onClick={() => { ef.onToggle(true); setAbierto(false) }}>
                   {ef.titulo}
@@ -308,7 +324,12 @@ export function Inspector(): JSX.Element | null {
                 <span key={pr.id} className="inline-flex items-center rounded-lg bg-sunken text-[12px]">
                   <button
                     type="button"
-                    onClick={() => cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(pr.fx))))}
+                    onClick={() => cambiar((x) => {
+                      const fx = JSON.parse(JSON.stringify(pr.fx)) as Efectos
+                      if (fx.transicion?.eco && fx.transicion.eco.ping_pong === undefined) fx.transicion.eco.ping_pong = true
+                      if (fx.salida?.eco && fx.salida.eco.ping_pong === undefined) fx.salida.eco.ping_pong = true
+                      x.fx = fx
+                    })}
                     className="no-drag px-2.5 py-1 text-soft hover:text-ink"
                   >
                     ★ {pr.nombre}
@@ -408,8 +429,12 @@ export function Inspector(): JSX.Element | null {
                 <Btn tam="sm" icono="play" onClick={() => escuchar('acapela')} titulo="Escucha el paso de la canción a la acapela (A)">Escuchar el paso</Btn>
                 <Btn tam="sm" variante="fantasma" icono="repetir" onClick={() => restablecerSeccion('transicion')} titulo="Vuelve a lo que propuso la IA">Restablecer</Btn>
               </div>
-              <Fila apilada etiqueta="Estilo" ayuda="Un punto de partida; luego puedes tocar cada efecto.">
-                <Segmentado valor={'x'} opciones={[{ v: 'ninguno', t: 'Sin efecto' }, { v: 'suave', t: 'Suave' }, { v: 'intenso', t: 'Intenso' }, { v: 'epico', t: 'Épico' }]} onChange={(v) => fxPresets[v] && cambiar((x) => { x.fx.transicion = JSON.parse(JSON.stringify(fxPresets[v].transicion)); x.fx.preset = 'personalizado' })} />
+              <Fila apilada etiqueta={tr('Estilo', 'Style')} ayuda={tr('Un punto de partida; luego puedes tocar cada efecto.', 'A starting point; you can tweak each effect below.')}>
+                <Segmentado
+                  valor={(['ninguno', 'suave', 'intenso', 'epico'] as const).find((k) => fxPresets[k]?.transicion && JSON.stringify(fxPresets[k].transicion) === JSON.stringify(e.fx.transicion)) ?? ''}
+                  opciones={[{ v: 'ninguno', t: tr('Sin efecto', 'None') }, { v: 'suave', t: tr('Suave', 'Smooth') }, { v: 'intenso', t: tr('Intenso', 'Intense') }, { v: 'epico', t: tr('Épico', 'Epic') }]}
+                  onChange={(v) => fxPresets[v] && cambiar((x) => { x.fx.transicion = JSON.parse(JSON.stringify(fxPresets[v].transicion)); x.fx.preset = 'personalizado' })}
+                />
               </Fila>
               <ZonaFx efectos={[
                 { clave: 'tr-filtro', titulo: 'La canción se apaga', ayuda: 'La canción va perdiendo agudos justo antes de entrar la acapela.', on: e.fx.transicion.filtro.on, onToggle: (v) => setTr((f) => void (f.filtro.on = v)), controles: <><Deslizador etiqueta="Tarda" valor={e.fx.transicion.filtro.compases} min={1} max={4} formato={(v) => `${v} compases`} onChange={(v) => setTr((f) => void (f.filtro.compases = v), 'tr1')} /><Deslizador etiqueta="Acaba apagada en" valor={e.fx.transicion.filtro.hasta_hz} min={150} max={3000} paso={50} formato={(v) => `${v} Hz`} onChange={(v) => setTr((f) => void (f.filtro.hasta_hz = v), 'tr2')} /></> },

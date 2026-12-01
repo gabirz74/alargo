@@ -57,7 +57,16 @@ export function registrarIpc(): void {
       if (cmp(nueva, actual) <= 0) return { hay: false, actual }
       const clave = process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : 'win-x64'
       const dl = d.downloads?.[clave]
-      return { hay: true, actual, nueva, url: dl?.url ?? 'https://atrapo.vercel.app/alargo', size: dl?.size, sha256: dl?.sha256, fecha: d.date }
+      return {
+        hay: true,
+        actual,
+        nueva,
+        url: dl?.url,
+        webUrl: 'https://atrapo.vercel.app/alargo',
+        size: dl?.size,
+        sha256: dl?.sha256,
+        fecha: d.date
+      }
     } catch {
       return { hay: false, actual }
     }
@@ -261,20 +270,23 @@ export function registrarIpc(): void {
       return { ok: false, error: e.message as string }
     }
   })
-  ipcMain.handle('motor:desinstalar', () => {
-    motorEditor().parar()
+  ipcMain.handle('motor:desinstalar', async () => {
+    proy.pararAnalisisEnCurso()
+    motorEditor().matar()
+    await new Promise((r) => setTimeout(r, 300))
     desinstalarMotor()
   })
 
   ipcMain.handle('proy:listar', () => proy.listar())
   ipcMain.handle('proy:crear', (_e, rutas: string[]) => proy.crear(rutas, leerAjustes().calidad))
   ipcMain.handle('proy:elegir', async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
-    const r = await dialog.showOpenDialog(win!, {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
+    const op = {
       title: 'Elige canciones',
-      properties: ['openFile', 'multiSelections'],
+      properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
       filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'aif', 'aiff', 'wma', 'mp4', 'mov', 'mkv', 'webm'] }]
-    })
+    }
+    const r = win ? await dialog.showOpenDialog(win, op) : await dialog.showOpenDialog(op)
     return r.canceled ? [] : proy.crear(r.filePaths, leerAjustes().calidad)
   })
   ipcMain.handle('proy:borrar', (_e, id: string) => proy.borrar(id))
@@ -297,26 +309,40 @@ export function registrarIpc(): void {
   })
   ipcMain.handle('proy:renombrar', (_e, id: string, t: string, a: string) => proy.renombrar(id, t, a))
 
+  let spotifyAbort: AbortController | null = null
+  ipcMain.handle('proy:cancelar-spotify', () => {
+    spotifyAbort?.abort()
+    spotifyAbort = null
+  })
+
   // Busca coincidencias en YouTube para un enlace de Spotify (para elegir versión manualmente si se desea).
   ipcMain.handle('proy:buscar-spotify', async (_e, enlace: string) => {
+    spotifyAbort?.abort()
+    const ctrl = new AbortController()
+    spotifyAbort = ctrl
     try {
       const id = parsearEnlaceSpotify(enlace)
-      const pista = await metadatosSpotify(id)
+      const pista = await metadatosSpotify(id, ctrl.signal)
       const todos: Record<string, unknown>[] = []
       for (const q of consultas(pista)) {
-        const resultados = await buscarEnYoutube(q, 6)
+        const resultados = await buscarEnYoutube(q, 6, ctrl.signal)
         todos.push(...resultados)
         if (ordenarCandidatos(todos, pista).length >= 3) break
       }
       const candidatos = ordenarCandidatos(todos, pista).slice(0, 5)
       return { ok: true, pista, candidatos }
     } catch (e: any) {
-      return { ok: false, error: e.message as string }
+      return { ok: false, error: e.message === 'Cancelado' ? 'Búsqueda cancelada' : (e.message as string) }
+    } finally {
+      if (spotifyAbort === ctrl) spotifyAbort = null
     }
   })
 
   // Descarga una canción de Spotify (solo track individual), la analiza y borra el temporal.
   ipcMain.handle('proy:desde-spotify', async (_e, enlace: string, ytUrlElegida?: string) => {
+    spotifyAbort?.abort()
+    const ctrl = new AbortController()
+    spotifyAbort = ctrl
     const aviso = (d: unknown): void => aTodas('spotify:estado', d)
     let dirTmp: string | null = null
     try {
@@ -325,7 +351,7 @@ export function registrarIpc(): void {
 
       // 2. Metadatos desde Spotify
       aviso({ fase: 'buscando', mensaje: 'Buscando la canción en Spotify…' })
-      const pista = await metadatosSpotify(id)
+      const pista = await metadatosSpotify(id, ctrl.signal)
 
       // 3. Buscar la mejor coincidencia en YouTube (o usar la elegida manualmente)
       let ytUrl: string | null = ytUrlElegida ?? null
@@ -333,7 +359,7 @@ export function registrarIpc(): void {
       if (!ytUrl) {
         for (const q of consultas(pista)) {
           aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» en YouTube…` })
-          const resultados = await buscarEnYoutube(q, 8)
+          const resultados = await buscarEnYoutube(q, 8, ctrl.signal)
           const mejor = ordenarCandidatos(resultados, pista)[0]
           if (mejor) {
             ytUrl = mejor.url
@@ -347,8 +373,11 @@ export function registrarIpc(): void {
       // 4. Descargar a un directorio temporal del sistema
       dirTmp = join(tmpdir(), `alargo-spotify-${randomBytes(4).toString('hex')}`)
       aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: 0 })
-      const tmpAudio = await descargarAudio(ytUrl, dirTmp, (p) =>
-        aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: p })
+      const tmpAudio = await descargarAudio(
+        ytUrl,
+        dirTmp,
+        (p) => aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: p }),
+        ctrl.signal
       )
 
       // 5. Descargar portada de Spotify si existe y crear el proyecto copiando el audio temporal dentro de él
@@ -356,7 +385,7 @@ export function registrarIpc(): void {
       let portadaBuf: Buffer | undefined
       if (pista.portadaUrl) {
         try {
-          const r = await fetch(pista.portadaUrl, { signal: AbortSignal.timeout(15000) })
+          const r = await fetch(pista.portadaUrl, { signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]) })
           if (r.ok) {
             const buf = Buffer.from(await r.arrayBuffer())
             if (buf.length > 0) portadaBuf = buf
@@ -374,9 +403,11 @@ export function registrarIpc(): void {
       return { ok: true, id: p.id }
     } catch (e: any) {
       if (dirTmp) void borrarTmp(dirTmp)
-      const msg = e.message === 'Cancelado' ? 'Descarga cancelada' : (e.message as string)
+      const msg = e.message === 'Cancelado' || e.name === 'AbortError' ? 'Descarga cancelada' : (e.message as string)
       aviso({ fase: 'error', error: msg })
       return { ok: false, error: msg }
+    } finally {
+      if (spotifyAbort === ctrl) spotifyAbort = null
     }
   })
 
@@ -426,13 +457,14 @@ export function registrarIpc(): void {
       const nombre = limpio(opciones.nombre) || 'Extended'
       let destino: string
       if (aj.preguntarDonde) {
-        mkdirSync(aj.carpetaSalida, { recursive: true })
-        const win = BrowserWindow.fromWebContents(e.sender)
-        const r = await dialog.showSaveDialog(win!, {
+        const base = existsSync(aj.carpetaSalida) ? aj.carpetaSalida : app.getPath('music')
+        const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
+        const op = {
           title: 'Guardar el extended',
-          defaultPath: join(aj.carpetaSalida, `${nombre}.${ext}`),
+          defaultPath: join(base, `${nombre}.${ext}`),
           filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
-        })
+        }
+        const r = win ? await dialog.showSaveDialog(win, op) : await dialog.showSaveDialog(op)
         if (r.canceled || !r.filePath) return { cancelado: true }
         destino = r.filePath
         // recordar la última carpeta usada
@@ -466,14 +498,15 @@ export function registrarIpc(): void {
     ) => {
       const aj = leerAjustes()
       let carpeta = aj.carpetaSalida
-      mkdirSync(carpeta, { recursive: true })
       if (aj.preguntarDonde) {
-        const win = BrowserWindow.fromWebContents(e.sender)
-        const r = await dialog.showOpenDialog(win!, {
+        const base = existsSync(carpeta) ? carpeta : app.getPath('music')
+        const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
+        const op = {
           title: 'Carpeta para el paquete DJ',
-          defaultPath: carpeta,
-          properties: ['openDirectory', 'createDirectory']
-        })
+          defaultPath: base,
+          properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
+        }
+        const r = win ? await dialog.showOpenDialog(win, op) : await dialog.showOpenDialog(op)
         if (r.canceled || !r.filePaths[0]) return { cancelado: true }
         carpeta = r.filePaths[0]
         try {
@@ -482,6 +515,7 @@ export function registrarIpc(): void {
           /* ignorar */
         }
       }
+      mkdirSync(carpeta, { recursive: true })
       const res = await motorEditor().pedir(
         'export_pack',
         {
@@ -508,8 +542,9 @@ export function registrarIpc(): void {
     return undefined
   })
   ipcMain.handle('sis:carpeta', async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
-    const r = await dialog.showOpenDialog(win!, { title: 'Carpeta de salida', properties: ['openDirectory', 'createDirectory'] })
+    const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
+    const op = { title: 'Carpeta de salida', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> }
+    const r = win ? await dialog.showOpenDialog(win, op) : await dialog.showOpenDialog(op)
     return r.canceled ? null : r.filePaths[0]
   })
   ipcMain.handle('sis:almacenamiento', () => proy.calcularAlmacenamiento())
