@@ -33,6 +33,17 @@ _prog = None
 _barras = {"n": 1, "i": 0}
 
 
+class _Nulo:
+    def write(self, _):
+        return 0
+
+    def flush(self):
+        pass
+
+
+_DEVNULL = _Nulo()
+
+
 def instalar_progreso(prog):
     """Convierte las barras tqdm de las librerías (separación, descargas) en avances del protocolo."""
     global _prog
@@ -45,7 +56,7 @@ def instalar_progreso(prog):
     original_init = std.tqdm.__init__
 
     def init(self, *a, **kw):
-        kw["file"] = open(os.devnull, "w")
+        kw["file"] = _DEVNULL
         original_init(self, *a, **kw)
         try:
             if self.total and self.total > 1:
@@ -95,17 +106,37 @@ def _cuda_soporta_fp16():
         return False
 
 
+def info_dispositivo():
+    """Devuelve el backend real que usará PyTorch en tiempo de ejecución."""
+    try:
+        import torch
+
+        dev = _dispositivo_gpu()
+        gpu = torch.cuda.get_device_name(0) if dev == "cuda" else None
+        fp16 = _cuda_soporta_fp16() if dev == "cuda" else False
+        return dict(dispositivo=dev, gpu=gpu, fp16=fp16)
+    except Exception:
+        return dict(dispositivo="cpu", gpu=None, fp16=False)
+
+
 def _separador(dir_salida, autocast=None):
+    import torch
     from audio_separator.separator import Separator
 
     dev = _dispositivo_gpu()
-    usar_autocast = _cuda_soporta_fp16() if (dev == "cuda" and autocast is None) else bool(autocast)
-    # En GPU (CUDA/MPS) el batching acelera Roformer; Demucs con shifts=0 es ~8x más rápido.
+    if dev == "cuda":
+        try:
+            torch.backends.cudnn.benchmark = True
+        except Exception:
+            pass
+    usar_autocast = (_cuda_soporta_fp16() if autocast is None else bool(autocast)) if dev == "cuda" else False
+    # En GPU (CUDA/MPS) el batching acelera MDX/Demucs; `use_soundfile=True` evita la sobrecarga de pydub al guardar WAV.
     batch = 4 if dev in ("cuda", "mps") else 1
     sep = Separator(
         output_dir=dir_salida,
         output_format="WAV",
         normalization_threshold=1.0,
+        use_soundfile=True,
         model_file_dir=models_dir(),
         log_level=40,
         use_autocast=usar_autocast,
@@ -121,7 +152,7 @@ def _wav_valido(ruta):
     import soundfile as sf
 
     y, _ = sf.read(ruta, dtype="float32")
-    return bool(np.isfinite(y).all())
+    return bool(y.size > 0 and np.isfinite(y).all())
 
 
 def descargar_beat_this(prog=None):
@@ -167,16 +198,38 @@ def separar(wav, dir_trabajo, calidad, prog):
         _barras.update(n=barras, i=0)
         sep = _separador(dir_trabajo)
         sep.load_model(modelo)
-        sep.separate(wav, nombres)
+        intento_fp16 = bool(getattr(sep, "use_autocast", False))
+        ok = False
+        try:
+            sep.separate(wav, nombres)
+            ok = all(
+                os.path.exists(os.path.join(dir_trabajo, v + ".wav"))
+                and _wav_valido(os.path.join(dir_trabajo, v + ".wav"))
+                for v in nombres.values()
+            )
+        except Exception as e:
+            if not intento_fp16:
+                raise
+            print(f"[alargo] error con autocast FP16 ({e}), reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
+
+        if not ok:
+            if not intento_fp16:
+                for v in nombres.values():
+                    p = os.path.join(dir_trabajo, v + ".wav")
+                    if not os.path.exists(p):
+                        raise RuntimeError(f"El modelo no generó la pista {v}")
+                raise RuntimeError("El modelo generó audio con valores no válidos (NaN/Inf)")
+            print("[alargo] pista no finita (NaN/Inf) o incompleta, reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
+            sep2 = _separador(dir_trabajo, autocast=False)
+            sep2.load_model(modelo)
+            sep2.separate(wav, nombres)
+
         for v in nombres.values():
             p = os.path.join(dir_trabajo, v + ".wav")
             if not os.path.exists(p):
                 raise RuntimeError(f"El modelo no generó la pista {v}")
-        if not all(_wav_valido(os.path.join(dir_trabajo, v + ".wav")) for v in nombres.values()):
-            print("[alargo] pista no finita (NaN/Inf), reintentando en FP32 sin autocast", file=sys.stderr, flush=True)
-            sep2 = _separador(dir_trabajo, autocast=False)
-            sep2.load_model(modelo)
-            sep2.separate(wav, nombres)
+            if not _wav_valido(p):
+                raise RuntimeError(f"La pista {v} contiene muestras no válidas (NaN/Inf)")
             res[v] = p
 
     if calidad == "alta":

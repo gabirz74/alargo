@@ -72,10 +72,12 @@ export function Ajustes(): JSX.Element {
               >
                 <span className="text-[13px] font-medium text-soft">
                   {motor?.aceleracionActual === 'cuda'
-                    ? 'GPU NVIDIA (CUDA)'
+                    ? `GPU NVIDIA (CUDA)${motor.gpuNombre ? ` · ${motor.gpuNombre}` : ''}`
                     : motor?.aceleracionActual === 'mps'
                       ? 'Apple Silicon (MPS)'
-                      : info.hardware.aceleracion}
+                      : motor?.aceleracionActual === 'cpu'
+                        ? tr('Solo procesador (CPU · sin CUDA activo)', 'CPU only (CUDA inactive)')
+                        : info.hardware.aceleracion}
                 </span>
               </Fila>
             )}

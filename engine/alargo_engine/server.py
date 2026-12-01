@@ -23,7 +23,8 @@ def cmd_models_status(a, prog):
     est = separate.estado_modelos()
     necesarios = separate.modelos_necesarios(a.get("calidad", "alta"))
     faltan = [n for n in necesarios if not est[n]["listo"]]
-    return dict(modelos=est, necesarios=necesarios, faltan=faltan, mb_pendientes=sum(est[n]["mb"] for n in faltan))
+    disp = separate.info_dispositivo()
+    return dict(modelos=est, necesarios=necesarios, faltan=faltan, mb_pendientes=sum(est[n]["mb"] for n in faltan), **disp)
 
 
 def cmd_models_download(a, prog):

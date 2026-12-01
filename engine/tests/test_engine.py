@@ -509,3 +509,64 @@ class Transicion(unittest.TestCase):
             y = dsp.cargar(malo)
             self.assertTrue(np.isfinite(y).all())
 
+    def test_separar_devuelve_todas_las_pistas_y_reintenta_fp32(self):
+        from alargo_engine import common, separate
+
+        with tempfile.TemporaryDirectory() as d:
+            wav_in = os.path.join(d, "original.wav")
+            sf.write(wav_in, np.zeros((SR, 2), dtype=np.float32), SR)
+            llamadas = []
+
+            class FakeSep:
+                def __init__(self, out_dir, autocast=False):
+                    self.output_dir = out_dir
+                    self.use_autocast = autocast
+                    self.torch_device = "cuda"
+
+                def load_model(self, modelo):
+                    self.modelo = modelo
+
+                def separate(self, _wav, nombres):
+                    llamadas.append((self.modelo, self.use_autocast))
+                    if self.use_autocast and self.modelo == separate.ROFORMER and llamadas.count((separate.ROFORMER, True)) == 1:
+                        raise RuntimeError("Audio data must contain only finite values")
+                    for v in nombres.values():
+                        sf.write(os.path.join(self.output_dir, v + ".wav"), np.zeros((SR, 2), dtype=np.float32), SR)
+
+            orig_sep = separate._separador
+            separate._separador = lambda out_dir, autocast=None: FakeSep(out_dir, True if autocast is None else autocast)
+            try:
+                prog = common.Progress(1)
+                res = separate.separar(wav_in, os.path.join(d, "work"), "alta", prog)
+            finally:
+                separate._separador = orig_sep
+
+            self.assertEqual(set(res.keys()), {"drums", "bass", "other", "voz_demucs", "voz_roformer", "inst_roformer"})
+            self.assertTrue(all(os.path.exists(p) for p in res.values()))
+            self.assertIn((separate.ROFORMER, True), llamadas)
+            self.assertIn((separate.ROFORMER, False), llamadas)
+            self.assertEqual(json.loads(json.dumps(common._limpiar_json({"x": float("nan"), "y": 1.5}), allow_nan=False)), {"x": None, "y": 1.5})
+
+    def test_capas_desplazadas_sin_error_tamano(self):
+        S, an = sintetico(80.0)
+        ed = {
+            "intro": {
+                "enabled": True,
+                "bars": 4,
+                "start_s": 8 * T4,
+                "fuente_s": 2 * T4,
+                "capas": {
+                    "on": True,
+                    "bateria": {"on": True, "desde_s": 2 * T4, "nivel_db": 0.0},
+                    "bajo": {"on": True, "desde_s": 4 * T4 + 0.000011, "nivel_db": 0.0},
+                    "melodia": {"on": False, "desde_s": None, "nivel_db": 0.0},
+                    "voz": {"on": False, "desde_s": None, "nivel_db": -6.0, "efecto": False},
+                },
+            },
+            "song": {"start_s": 8 * T4},
+            "acapela": {"enabled": False},
+        }
+        out, info = render.render(S, an, ed)
+        self.assertGreater(len(out), SR)
+
+

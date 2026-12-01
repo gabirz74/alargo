@@ -212,6 +212,8 @@ export type EstadoMotor = {
   mbPendientes: number
   instalando: boolean
   aceleracionActual?: 'cuda' | 'mps' | 'cpu'
+  gpuNombre?: string | null
+  fp16?: boolean
   error?: string
 }
 

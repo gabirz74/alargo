@@ -13,6 +13,8 @@ export type EstadoMotor = {
   mbPendientes: number
   instalando: boolean
   aceleracionActual?: 'cuda' | 'mps' | 'cpu'
+  gpuNombre?: string | null
+  fp16?: boolean
   error?: string
 }
 
@@ -82,6 +84,11 @@ export async function estadoMotor(calidad: 'alta' | 'rapida'): Promise<EstadoMot
     base.modelos = r.modelos
     base.faltan = r.faltan
     base.mbPendientes = r.mb_pendientes
+    if (r.dispositivo === 'cuda' || r.dispositivo === 'mps' || r.dispositivo === 'cpu') {
+      base.aceleracionActual = r.dispositivo
+      base.gpuNombre = r.gpu ?? null
+      base.fp16 = r.fp16
+    }
   } catch (e: any) {
     base.error = e.message
   } finally {
@@ -158,11 +165,27 @@ export async function instalarMotor(
             env,
             alLog
           )
-          await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cuda')], env, alLog)
-          await ejecutar(pythonDelEntorno(), ['-c', 'import torch; assert torch.cuda.is_available()'], env, () => {})
+          await ejecutar(
+            uv,
+            ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '--extra-index-url', 'https://download.pytorch.org/whl/cu126', '-r', archivoReq('cuda')],
+            env,
+            alLog
+          )
+          await ejecutar(
+            pythonDelEntorno(),
+            ['-c', 'import torch; assert torch.cuda.is_available(); assert torch.zeros(1, device="cuda").sum().item() == 0'],
+            env,
+            () => {}
+          )
           modoFinal = 'cuda'
-        } catch {
-          // Si el driver NVIDIA no soporta CUDA 12.6 o falla la red de PyTorch, volver limpiamente a CPU
+        } catch (errCuda: any) {
+          // Si el driver NVIDIA no soporta CUDA 12.6 o falla la red de PyTorch, registrar y volver limpiamente a CPU
+          try {
+            mkdirSync(d.logs, { recursive: true })
+            writeFileSync(join(d.logs, 'motor.log'), `[setup] CUDA fallback a CPU: ${errCuda?.message ?? errCuda}\n`, { flag: 'a' })
+          } catch {
+            /* opcional */
+          }
           fallbackCpu = true
           rmSync(d.venv, { recursive: true, force: true })
           await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})

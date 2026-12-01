@@ -285,6 +285,16 @@ def render(S, an, ed):
         usa_capas = bool(capas["on"])
         src = fuente(S, it["source"])
 
+        def _sumar_capa(y, seg):
+            if y is None:
+                return seg
+            n = min(len(y), len(seg))
+            if len(y) != len(seg):
+                out = y.copy()
+                out[:n] += seg[:n]
+                return out
+            return y + seg
+
         def tomar(a, b):
             """Audio de la intro entre `a` y `b` (segundos de la canción): una pista o la mezcla de capas."""
             if not usa_capas:
@@ -299,7 +309,7 @@ def render(S, an, ed):
                 if nombre == "voz" and c.get("efecto"):
                     seg = efectos.reverb(seg, 1.8, 0.35)[: len(seg)]
                     seg = efectos.barrido_filtro(seg, 5000, 5000, "lp")
-                y = seg if y is None else y + seg
+                y = _sumar_capa(y, seg)
             return y if y is not None else np.zeros((int(round((b - a) * SR)), 2), dtype=np.float32)
 
         intro = _bucle_bloque(tomar, ts, L, T4, it["loop_bars"], xf, xf_s, cola_s)
@@ -322,7 +332,7 @@ def render(S, an, ed):
                         c = capas[nombre]
                         off = (float(c["desde_s"]) - fs) if c.get("desde_s") is not None else 0.0
                         seg = corte(stem, a + off, b + off) * efectos._db(c["nivel_db"])
-                        y = seg if y is None else y + seg
+                        y = _sumar_capa(y, seg)
                     return y if y is not None else np.zeros((int(round((b - a) * SR)), 2), dtype=np.float32)
 
                 intro_p1 = _bucle_bloque(tomar_p1, ts, L, T4, it["loop_bars"], xf, xf_s, cola_s)

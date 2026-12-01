@@ -39,19 +39,19 @@ def etiquetas(path):
     return titulo, artista or "", extras
 
 
-def _beats(ruta_audio):
+def _beats(audio_array):
     import torch
-    from beat_this.inference import File2Beats
+    from beat_this.inference import Audio2Beats
 
     ck = os.path.join(models_dir(), separate.BEAT_THIS_FILE)
     if not os.path.exists(ck):
         separate.descargar_beat_this()
     dev = "cuda" if torch.cuda.is_available() else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
     try:
-        return File2Beats(checkpoint_path=ck, device=dev, dbn=False)(ruta_audio)
+        return Audio2Beats(checkpoint_path=ck, device=dev, dbn=False)(audio_array, SR)
     except Exception:
         if dev != "cpu":
-            return File2Beats(checkpoint_path=ck, device="cpu", dbn=False)(ruta_audio)
+            return Audio2Beats(checkpoint_path=ck, device="cpu", dbn=False)(audio_array, SR)
         raise
 
 
@@ -109,7 +109,9 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None):
     prog.set(1.0)
 
     prog.etapa("Buscando el ritmo y la estructura", 0.88, 0.12)
-    beats, downbeats = _beats(project.ruta(trabajo, "original.wav"))
+    beats, downbeats = _beats(S["original"])
+    if len(beats) < 4:
+        raise ValueError("No se pudo detectar suficiente pulso rítmico en esta canción")
     grid = dsp.ajustar_rejilla(beats, downbeats)
     grid = dsp.refinar_fase(grid, S["inst"], dur)
     grid = dsp.refinar_con_bateria(grid, S["drums"], dur)

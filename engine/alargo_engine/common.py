@@ -1,5 +1,6 @@
 """Constantes y utilidades comunes del motor de Alargo."""
 import json
+import math
 import os
 import subprocess
 import sys
@@ -22,19 +23,25 @@ def init_protocol():
     return _proto
 
 
+def _limpiar_json(v):
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if hasattr(v, "item"):
+        return _limpiar_json(v.item())
+    if hasattr(v, "tolist"):
+        return _limpiar_json(v.tolist())
+    if isinstance(v, dict):
+        return {str(k): _limpiar_json(val) for k, val in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_limpiar_json(x) for x in v]
+    return v
+
+
 def emit(obj):
     out = _proto or sys.__stdout__
     with _lock:
-        out.write(json.dumps(obj, ensure_ascii=False, default=_jsonable) + "\n")
+        out.write(json.dumps(_limpiar_json(obj), ensure_ascii=False, allow_nan=False, default=str) + "\n")
         out.flush()
-
-
-def _jsonable(o):
-    if hasattr(o, "item"):
-        return o.item()
-    if hasattr(o, "tolist"):
-        return o.tolist()
-    return str(o)
 
 
 def ffmpeg_exe():
@@ -51,7 +58,7 @@ def run_ffmpeg(args):
     kw = {}
     if sys.platform == "win32":
         kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
-    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", **kw)
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: " + (r.stderr or "").strip()[-400:])
 
@@ -100,14 +107,17 @@ def asegurar_ffmpeg_en_path():
         os.makedirs(carpeta, exist_ok=True)
         destino = os.path.join(carpeta, nombre)
         if not os.path.exists(destino):
+            tmp = f"{destino}.{os.getpid()}.tmp"
             if sys.platform == "win32":
-                shutil.copyfile(exe, destino)
+                shutil.copyfile(exe, tmp)
+                os.replace(tmp, destino)
             else:
                 try:
                     os.symlink(exe, destino)
                 except OSError:
-                    shutil.copyfile(exe, destino)
-                    os.chmod(destino, 0o755)
+                    shutil.copyfile(exe, tmp)
+                    os.chmod(tmp, 0o755)
+                    os.replace(tmp, destino)
     if carpeta not in os.environ.get("PATH", "").split(os.pathsep):
         os.environ["PATH"] = carpeta + os.pathsep + os.environ.get("PATH", "")
     return carpeta

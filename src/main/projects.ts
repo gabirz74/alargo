@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { Motor } from './engine'
 import { dirs } from './paths'
@@ -94,6 +94,44 @@ export function crear(rutas: string[], calidad: 'alta' | 'rapida'): Proyecto[] {
   return creados
 }
 
+/** Crea un proyecto copiando un audio temporal (p. ej. descarga de Spotify) dentro del proyecto para conservarlo si hay que reintentar. */
+export function crearDesdeTemporal(
+  rutaTmp: string,
+  titulo: string,
+  artista: string,
+  calidad: 'alta' | 'rapida',
+  extras?: { portada?: Buffer }
+): Proyecto {
+  if (!existsSync(rutaTmp)) throw new Error('No se encuentra el archivo descargado')
+  const id = nuevoId()
+  const dir = dirProyecto(id)
+  mkdirSync(dir, { recursive: true })
+  const ext = extname(rutaTmp).toLowerCase() || '.m4a'
+  const fuente = join(dir, `_fuente${ext}`)
+  copyFileSync(rutaTmp, fuente)
+  if (extras?.portada && extras.portada.length > 0) {
+    const dirPistas = join(dir, 'pistas')
+    mkdirSync(dirPistas, { recursive: true })
+    writeFileSync(join(dirPistas, 'portada.jpg'), extras.portada)
+  }
+  const p: Proyecto = {
+    id,
+    titulo,
+    artista,
+    archivo: fuente,
+    creado: new Date().toISOString(),
+    calidad,
+    estado: 'en_cola',
+    progreso: 0
+  }
+  escribirMeta(p)
+  enMemoria.set(id, p)
+  cola.push(id)
+  avisar(p)
+  void siguiente()
+  return p
+}
+
 const cola: string[] = []
 const entradaRespaldo = new Map<string, string>()
 let corriendo: { id: string; motor: Motor } | null = null
@@ -120,6 +158,7 @@ async function siguiente(): Promise<void> {
       avisar(p)
     })
     const meta = r.proyecto as Proyecto
+    const archivoPrev = p.archivo
     Object.assign(p, meta, { estado: 'listo' as const, progreso: 1, error: undefined })
     if (alt) {
       p.titulo = tituloPrev || p.titulo
@@ -127,6 +166,14 @@ async function siguiente(): Promise<void> {
       p.archivo = meta.archivo || p.archivo
     }
     escribirMeta(p)
+    // Si venía de una descarga temporal guardada dentro del proyecto (`_fuente.*`), ya tenemos pistas/original.flac y podemos borrarla.
+    if (basename(archivoPrev).startsWith('_fuente') && existsSync(archivoPrev)) {
+      try {
+        rmSync(archivoPrev, { force: true, maxRetries: 4, retryDelay: 100 })
+      } catch {
+        /* limpieza opcional */
+      }
+    }
     enMemoria.delete(id)
     avisar({ ...p })
   } catch (e: any) {
@@ -162,7 +209,12 @@ export function reanalizar(id: string, calidad?: 'alta' | 'rapida'): void {
   if (enMemoria.has(id) || cola.includes(id)) return
   const respaldo = join(dirProyecto(id), 'pistas', 'original.flac')
   const tieneOrig = existsSync(m.archivo)
-  if (!tieneOrig && !existsSync(respaldo)) throw new Error('No se encuentra el archivo original: ' + m.archivo)
+  if (!tieneOrig && !existsSync(respaldo)) {
+    if (m.archivo.includes('alargo-spotify-')) {
+      throw new Error('La descarga temporal de esa canción ya no existe. Quítala con la papelera y pégala otra vez.')
+    }
+    throw new Error('No se encuentra el archivo original: ' + m.archivo)
+  }
   if (!tieneOrig) entradaRespaldo.set(id, respaldo)
   const p: Proyecto = { ...m, calidad: calidad ?? m.calidad, estado: 'en_cola', error: undefined, progreso: 0 }
   enMemoria.set(id, p)
@@ -174,7 +226,7 @@ export function reanalizar(id: string, calidad?: 'alta' | 'rapida'): void {
 export function borrar(id: string): void {
   if (corriendo?.id === id) corriendo.motor.matar()
   enMemoria.delete(id)
-  rmSync(dirProyecto(id), { recursive: true, force: true })
+  rmSync(dirProyecto(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   avisar({ id, estado: 'error', titulo: '', artista: '', archivo: '', creado: '', calidad: 'alta', error: '__borrado__' })
 }
 

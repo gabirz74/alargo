@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, extname, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { motorEditor } from './engine'
+import { motorEditor, pararMotores } from './engine'
 import { dirs } from './paths'
 import * as proy from './projects'
 import { guardarAjustes, leerAjustes, type Ajustes } from './settings'
@@ -66,7 +66,7 @@ export function registrarIpc(): void {
     }
     const emitir = (fase: string, fraction: number): void => aTodas('app:progreso-actualizacion', { fase, fraction })
     emitir('descargando', 0)
-    const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300000) })
+    const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(900000) })
     if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
     const total = Number(r.headers.get('content-length') || 0)
     const nombre = decodeURIComponent(url.split('/').pop() || 'Alargo-Update')
@@ -105,21 +105,24 @@ export function registrarIpc(): void {
     }
 
     emitir('instalando', 1.0)
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && app.isPackaged) {
       const exeActual = process.execPath
       const ps1 = join(tmpdir(), `alargo-upd-${Date.now()}.ps1`)
       const esc = (s: string): string => s.replace(/'/g, "''")
+      // BOM UTF-8 para que Windows PowerShell 5.1 interprete rutas con acentos/espacios correctamente.
       writeFileSync(
         ps1,
-        [
-          'Start-Sleep -Seconds 2',
-          `$p = Start-Process -FilePath '${esc(destino)}' -ArgumentList '/S' -Wait -PassThru`,
-          `$app = '${esc(exeActual)}'`,
-          "if (-not (Test-Path $app)) { $app = Join-Path $env:LOCALAPPDATA 'Programs\\Alargo\\Alargo.exe' }",
-          'if (Test-Path $app) { Start-Process -FilePath $app }',
-          `Remove-Item -LiteralPath '${esc(destino)}' -Force -ErrorAction SilentlyContinue`,
-          `Remove-Item -LiteralPath '${esc(ps1)}' -Force -ErrorAction SilentlyContinue`
-        ].join('\r\n'),
+        '\uFEFF' +
+          [
+            `Wait-Process -Id ${process.pid} -Timeout 15 -ErrorAction SilentlyContinue`,
+            'Start-Sleep -Milliseconds 500',
+            `$p = Start-Process -FilePath '${esc(destino)}' -ArgumentList '/S' -Wait -PassThru`,
+            `$app = '${esc(exeActual)}'`,
+            "if (-not (Test-Path $app)) { $app = Join-Path $env:LOCALAPPDATA 'Programs\\Alargo\\Alargo.exe' }",
+            'if (Test-Path $app) { Start-Process -FilePath $app }',
+            `Remove-Item -LiteralPath '${esc(destino)}' -Force -ErrorAction SilentlyContinue`,
+            `Remove-Item -LiteralPath '${esc(ps1)}' -Force -ErrorAction SilentlyContinue`
+          ].join('\r\n'),
         'utf8'
       )
       const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], {
@@ -128,6 +131,7 @@ export function registrarIpc(): void {
         windowsHide: true
       })
       child.unref()
+      pararMotores()
       setTimeout(() => app.quit(), 400)
       return { ok: true, modo: 'auto' }
     }
@@ -153,6 +157,7 @@ export function registrarIpc(): void {
       )
       const child = spawn('/bin/bash', [sh], { detached: true, stdio: 'ignore' })
       child.unref()
+      pararMotores()
       setTimeout(() => app.quit(), 400)
       return { ok: true, modo: 'auto' }
     }
@@ -271,44 +276,24 @@ export function registrarIpc(): void {
         aviso({ fase: 'descargando', mensaje: ytNombre ? `Descargando: ${ytNombre}` : 'Descargando el audio…', progreso: p })
       )
 
-      // 5. Renombrar el archivo con artista - título para que la biblioteca lo parsee
-      const ext = extname(tmpAudio).toLowerCase()
-      const artista = pista.artistas[0] ?? ''
-      const nombre = (artista ? `${artista} - ${pista.titulo}` : pista.titulo).replace(/[\\/:*?"<>|]/g, '_')
-      const tmpFinal = join(dirTmp, `${nombre}${ext}`)
-      if (tmpFinal !== tmpAudio) renameSync(tmpAudio, tmpFinal)
-
-      // 6. Crear el proyecto (arranca el análisis)
-      const creados = proy.crear([tmpFinal], leerAjustes().calidad)
-      if (creados.length === 0) throw new Error('No se pudo crear el proyecto a partir de la descarga.')
-      const p = creados[0]
-
-      // 6b. Descargar la portada de Spotify al proyecto (el audio de YouTube no la trae incrustada)
+      // 5. Descargar portada de Spotify si existe y crear el proyecto copiando el audio temporal dentro de él
+      //    (así «Reintentar» sigue funcionando si el análisis falla o se reinicia la app), y borrar `dirTmp` al instante.
+      let portadaBuf: Buffer | undefined
       if (pista.portadaUrl) {
         try {
           const r = await fetch(pista.portadaUrl, { signal: AbortSignal.timeout(15000) })
           if (r.ok) {
             const buf = Buffer.from(await r.arrayBuffer())
-            if (buf.length > 0) {
-              const dirPistas = join(proy.dirProyecto(p.id), 'pistas')
-              mkdirSync(dirPistas, { recursive: true })
-              writeFileSync(join(dirPistas, 'portada.jpg'), buf)
-            }
+            if (buf.length > 0) portadaBuf = buf
           }
         } catch {
           /* sin portada: no es fatal */
         }
       }
-
-      // 7. Borrar el temporal cuando el análisis termine (o falle, o se borre el proyecto)
-      const dir = dirTmp
-      const darseDeBaja = proy.alCambiarProyecto((ev) => {
-        if (ev.id !== p.id) return
-        if (ev.estado === 'listo' || ev.estado === 'error') {
-          darseDeBaja()
-          void borrarTmp(dir)
-        }
-      })
+      const artista = pista.artistas[0] ?? ''
+      const p = proy.crearDesdeTemporal(tmpAudio, pista.titulo, artista, leerAjustes().calidad, { portada: portadaBuf })
+      void borrarTmp(dirTmp)
+      dirTmp = null
 
       aviso({ fase: 'listo' })
       return { ok: true, id: p.id }
@@ -339,12 +324,18 @@ export function registrarIpc(): void {
   ipcMain.handle('proy:render', async (_e, id: string, edicion: unknown) => {
     const carpeta = join(proy.dirProyecto(id), 'prev')
     mkdirSync(carpeta, { recursive: true })
-    const n = ++contadorPrev
+    const n = String(++contadorPrev).padStart(6, '0')
     const salida = join(carpeta, `p${Date.now()}_${n}.wav`)
     const info = await motorEditor().pedir('render', { proyecto: proy.dirProyecto(id), edicion, salida })
     try {
       const viejos = readdirSync(carpeta).filter((f) => f.endsWith('.wav')).sort()
-      for (const f of viejos.slice(0, Math.max(0, viejos.length - 3))) rmSync(join(carpeta, f), { force: true })
+      for (const f of viejos.slice(0, Math.max(0, viejos.length - 3))) {
+        try {
+          rmSync(join(carpeta, f), { force: true })
+        } catch {
+          /* archivo aún abierto por audio en Windows */
+        }
+      }
     } catch {
       /* limpieza opcional */
     }

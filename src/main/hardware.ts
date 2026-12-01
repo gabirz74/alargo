@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 
 export type Hardware = {
@@ -17,22 +18,31 @@ export type Hardware = {
 let cache: Hardware | null = null
 
 function detectarNvidia(): { nombre: string; vramMb: number | null } | null {
-  try {
-    const out = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
-      timeout: 2500,
-      windowsHide: true,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    })
-    const linea = out.trim().split(/\r?\n/)[0]?.trim()
-    if (!linea) return null
-    const [nombre, vram] = linea.split(',').map((s) => s.trim())
-    if (!nombre) return null
-    const vramNum = Number.parseInt(vram ?? '', 10)
-    return { nombre, vramMb: Number.isFinite(vramNum) ? vramNum : null }
-  } catch {
-    return null
+  const candidatos = [
+    'nvidia-smi',
+    'C:\\Windows\\System32\\nvidia-smi.exe',
+    'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe'
+  ]
+  for (const bin of candidatos) {
+    if (bin.includes('\\') && !existsSync(bin)) continue
+    try {
+      const out = execFileSync(bin, ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
+        timeout: 2500,
+        windowsHide: true,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      })
+      const linea = out.trim().split(/\r?\n/)[0]?.trim()
+      if (!linea) continue
+      const [nombre, vram] = linea.split(',').map((s) => s.trim())
+      if (!nombre) continue
+      const vramNum = Number.parseInt(vram ?? '', 10)
+      return { nombre, vramMb: Number.isFinite(vramNum) ? vramNum : null }
+    } catch {
+      /* probar siguiente ruta */
+    }
   }
+  return null
 }
 
 function detectarGpuWindows(): string | null {
@@ -79,6 +89,7 @@ export function detectarHardware(): Hardware {
     const nv = detectarNvidia()
     if (nv) {
       const pocaVram = nv.vramMb !== null && nv.vramMb < 3500
+      const esGtx = /\bgtx\b/i.test(nv.nombre)
       cache = {
         tipo: 'cuda',
         aceleracion: 'GPU NVIDIA (CUDA)',
@@ -87,9 +98,13 @@ export function detectarHardware(): Hardware {
         cpu,
         ramGb,
         calidadRecomendada: pocaVram ? 'rapida' : 'alta',
-        tiempoEstimadoAlta: pocaVram ? '~2–5 min por canción' : '~45–90 s por canción',
-        tiempoEstimadoRapida: '~15–30 s por canción',
-        aviso: pocaVram ? `Tu gráfica (${nv.nombre}) tiene menos de 4 GB de VRAM; recomendamos calidad Rápida.` : null
+        tiempoEstimadoAlta: pocaVram ? '~2–5 min por canción' : esGtx ? '~1,5–3 min por canción' : '~45–90 s por canción',
+        tiempoEstimadoRapida: '~15–35 s por canción',
+        aviso: pocaVram
+          ? `Tu gráfica (${nv.nombre}) tiene menos de 4 GB de VRAM; recomendamos calidad Rápida.`
+          : esGtx
+            ? `En gráficas GTX (${nv.nombre}) la separación de voz usa precisión completa (Alta: ~1,5–3 min; Rápida: ~15–35 s).`
+            : null
       }
       return cache
     }

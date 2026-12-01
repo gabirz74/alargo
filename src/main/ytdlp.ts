@@ -56,10 +56,10 @@ function ejecutar(args: string[], signal?: AbortSignal): Promise<string> {
 /** Busca en YouTube con yt-dlp y devuelve los resultados como JSON bruto. */
 export async function buscarEnYoutube(consulta: string, n = 8, signal?: AbortSignal): Promise<Record<string, unknown>[]> {
   const salida = await ejecutar(
-    ['--ignore-config', '--no-warnings', '-q', '--flat-playlist', '-j', `ytsearch${n}:${consulta}`],
+    ['--encoding', 'utf-8', '--ignore-config', '--no-warnings', '-q', '--flat-playlist', '-j', `ytsearch${n}:${consulta}`],
     signal
   )
-  return salida.trim().split('\n').filter(Boolean).flatMap((l) => {
+  return salida.trim().split(/\r?\n/).filter(Boolean).flatMap((l) => {
     try { return [JSON.parse(l) as Record<string, unknown>] } catch { return [] }
   })
 }
@@ -78,6 +78,7 @@ export async function descargarAudio(
 
   await new Promise<void>((resolve, reject) => {
     const args = [
+      '--encoding', 'utf-8',
       '--ignore-config', '--no-warnings',
       '--no-playlist', '--socket-timeout', '20',
       '-f', 'bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio',
@@ -92,9 +93,8 @@ export async function descargarAudio(
       signal.addEventListener('abort', parar, { once: true })
     }
     proc.stdout.on('data', (d: Buffer) => {
-      const linea = d.toString()
-      if (linea.startsWith('download:PCT')) {
-        const m = linea.match(/([\d.]+)%/)
+      for (const linea of d.toString().split(/\r?\n|\r/)) {
+        const m = linea.match(/download:PCT\s+([\d.]+)%/)
         if (m) onProgreso(parseFloat(m[1]) / 100)
       }
     })
@@ -116,5 +116,5 @@ export async function descargarAudio(
 
 /** Borra un directorio temporal (sin lanzar errores). */
 export async function borrarTmp(dir: string): Promise<void> {
-  try { await rm(dir, { recursive: true, force: true }) } catch { /* nada */ }
+  try { await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }) } catch { /* nada */ }
 }

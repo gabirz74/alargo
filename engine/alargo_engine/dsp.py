@@ -56,8 +56,14 @@ def ajustar_rejilla(beats, downbeats):
     """Rejilla de tempo constante: busca el tempo para el que los tiempos detectados 'caen en fase' (ignora tramos donde
     el detector se pierde: medio tiempo, finales sin pulso...)."""
     beats = np.asarray(beats, float)
+    if len(beats) < 2:
+        raise ValueError("No se detectaron suficientes tiempos en la canción")
     d = np.diff(beats)
-    T0 = np.median(d[(d > 0.8 * np.median(d)) & (d < 1.2 * np.median(d))])
+    med = np.median(d)
+    f = d[(d > 0.8 * med) & (d < 1.2 * med)]
+    T0 = np.median(f) if len(f) else med
+    if not np.isfinite(T0) or T0 <= 0:
+        T0 = 0.5
     cand = T0 * np.linspace(0.97, 1.03, 6001)
     coh = np.array([np.abs(np.exp(2j * np.pi * beats / T).mean()) for T in cand])
     T = cand[np.argmax(coh)]
@@ -72,11 +78,16 @@ def ajustar_rejilla(beats, downbeats):
     k = np.round((beats - t0) / T)
     res = beats - (t0 + k * T)
     ok = np.abs(res) < 0.02
-    kd = np.round((np.asarray(downbeats) - t0) / T)
-    rd = np.asarray(downbeats) - (t0 + kd * T)
-    votos = np.bincount((kd[np.abs(rd) < 0.025] % BEATS_PER_BAR).astype(int), minlength=BEATS_PER_BAR)
+    db = np.asarray(downbeats, float)
+    if len(db):
+        kd = np.round((db - t0) / T)
+        rd = db - (t0 + kd * T)
+        votos = np.bincount((kd[np.abs(rd) < 0.025] % BEATS_PER_BAR).astype(int), minlength=BEATS_PER_BAR)
+    else:
+        votos = np.zeros(BEATS_PER_BAR, dtype=int)
     fase = int(np.argmax(votos))
-    return dict(T=float(T), t0=float(t0 + fase * T), fiables=float(ok.mean()), desv_ms=float(res[ok].std() * 1000),
+    desv = float(res[ok].std() * 1000) if ok.any() else 0.0
+    return dict(T=float(T), t0=float(t0 + fase * T), fiables=float(ok.mean()), desv_ms=desv,
                 votos=votos.tolist(), coherencia=float(coh.max()))
 
 
@@ -146,8 +157,9 @@ def caracteristicas(voz, inst, grid, dur):
         m = (tt >= a) & (tt < b)
         if not m.any():
             continue
+        mm = m[: len(on)]
         F[i] = [db(rv[m].mean()), db(ri[m].mean()), db(low[m].mean() / 30), db(hi[m].mean() / 30),
-                on[m[: len(on)]].mean() if len(on) >= m.sum() else 0, db(rv[m].max())]
+                float(on[mm].mean()) if mm.any() else 0.0, db(rv[m].max())]
     return j0, n_bar, F
 
 
@@ -392,6 +404,8 @@ def candidatos_melodia(melodia, grid, j0, n_bar, F, fase, maximo=6):
     V = V / (np.linalg.norm(V, axis=1, keepdims=True) + 1e-9)
     Sm = V @ V.T
     cand = [c for c in range(n) if (c - fase) % W == 0]
+    if not cand:
+        return []
     ener = np.array([float(np.mean(F[c:c + W, 1])) for c in cand])
     emin, emax = ener.min(), ener.max()
     pts = []
