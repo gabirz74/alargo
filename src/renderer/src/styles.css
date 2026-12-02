@@ -100,7 +100,10 @@ button {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+}
+/* campos que ya muestran el foco en su propio contenedor */
+.sin-anillo:focus-visible {
+  outline: none;
 }
 
 /* barras de desplazamiento discretas */
@@ -238,11 +241,27 @@ input[type='range']::-webkit-slider-thumb {
 }
 .eq > span {
   display: block;
-  width: 4px;
-  border-radius: 3px;
+  width: 3px;
+  border-radius: 2px;
   background: currentColor;
   transform-origin: bottom;
-  animation: eq 1s ease-in-out infinite;
+  transform: scaleY(0.55);
+}
+/* El logotipo solo se mueve un momento: al aparecer, al añadir algo o al pasar el ratón */
+.eq.latir > span {
+  animation: eq 0.9s ease-in-out 2;
+}
+.marca:hover .eq > span {
+  animation: eq2 0.9s ease-in-out 2;
+}
+@keyframes eq2 {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 @keyframes girar {
   to {
@@ -285,6 +304,17 @@ input[type='range']::-webkit-slider-thumb {
   background: var(--accent);
   animation: barrido 1.2s ease-in-out infinite;
 }
+@keyframes realce {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.realce {
+  animation: realce 0.7s ease-out;
+}
 /* Plegable: anima la altura con grid-template-rows (0fr <-> 1fr) */
 .plegable {
   display: grid;
@@ -299,6 +329,10 @@ input[type='range']::-webkit-slider-thumb {
   min-height: 0;
   overflow: hidden;
 }
+/* «libre»: abierto no recorta (menús desplegables dentro); solo recorta al plegarse */
+.plegable.libre:not([data-cerrado='true']) > * {
+  overflow: visible;
+}
 .plegable[data-cerrado='true'] {
   grid-template-rows: 0fr;
   opacity: 0;
@@ -312,7 +346,9 @@ input[type='range']::-webkit-slider-thumb {
   .aparecer,
   .rebote,
   .portada-in,
-  .eq > span,
+  .eq.latir > span,
+  .marca:hover .eq > span,
+  .realce,
   .girar,
   .flotar,
   .indeterminada::after {

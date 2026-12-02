@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -20,9 +20,11 @@ if (!unica) app.quit()
 function crearVentana(): BrowserWindow {
   const mac = process.platform === 'darwin'
   const oscuro = nativeTheme.shouldUseDarkColors
+  // Tamaño inicial proporcional a la pantalla donde se abre (portátil pequeño ↔ monitor grande)
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize
   const win = new BrowserWindow({
-    width: 1240,
-    height: 800,
+    width: Math.max(1000, Math.min(1760, Math.round(area.width * 0.82))),
+    height: Math.max(660, Math.min(1100, Math.round(area.height * 0.86))),
     minWidth: 1000,
     minHeight: 660,
     show: false,
@@ -40,6 +42,7 @@ function crearVentana(): BrowserWindow {
     }
   })
   win.once('ready-to-show', () => win.show())
+  adaptarEscala(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
@@ -50,6 +53,35 @@ function crearVentana(): BrowserWindow {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   return win
+}
+
+/**
+ * Escala la interfaz según el tamaño de la ventana: en monitores grandes todo crece un poco (y gana espacio),
+ * en pantallas pequeñas se compacta. Usa el zoom de Chromium, así que ratón, lienzos y textos siguen cuadrando.
+ */
+function adaptarEscala(win: BrowserWindow): void {
+  let t: NodeJS.Timeout | null = null
+  let ultimo = 0
+  const aplicar = (): void => {
+    if (win.isDestroyed()) return
+    const [w, h] = win.getContentSize()
+    const ratio = Math.min(w / 1280, h / 820)
+    const f = Math.round(Math.min(1.3, Math.max(0.9, 1 + (ratio - 1) * 0.55)) * 20) / 20
+    if (f !== ultimo) {
+      ultimo = f
+      win.webContents.setZoomFactor(f)
+    }
+  }
+  const programar = (): void => {
+    if (t) clearTimeout(t)
+    t = setTimeout(aplicar, 120)
+  }
+  win.on('resize', programar)
+  win.on('moved', programar)
+  win.webContents.on('did-finish-load', () => {
+    ultimo = 0
+    aplicar()
+  })
 }
 
 function menu(): void {

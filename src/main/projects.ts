@@ -1,8 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { Motor } from './engine'
-import { dirs } from './paths'
+import { dirs, modelosDir } from './paths'
 
 export type Proyecto = {
   id: string
@@ -58,6 +59,7 @@ export function listar(): Proyecto[] {
     }
     const m = leerMeta(id)
     if (!m) continue
+    if (!m.portada && existsSync(join(dirProyecto(id), 'pistas', 'portada.jpg'))) m.portada = true
     if (m.estado === 'en_cola' || m.estado === 'analizando') {
       m.estado = 'error'
       m.error = 'El análisis se interrumpió al cerrar la app'
@@ -76,6 +78,44 @@ function nuevoId(): string {
 const EXT = new Set(['.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aif', '.aiff', '.wma', '.mp4', '.mov', '.mkv', '.webm'])
 export const esAudio = (f: string): boolean => EXT.has(extname(f).toLowerCase())
 
+/** Saca la portada incrustada nada más añadir la canción, para que se vea también mientras espera en la cola. */
+function extraerPortadaTemprana(id: string, ruta: string): void {
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  // El motor publica su ffmpeg en <carpeta de modelos>/../bin (normalmente userData/Alargo/engine/bin)
+  const ff = [join(dirname(modelosDir()), 'bin', exe), join(dirs().engine, 'bin', exe)].find((r) => existsSync(r))
+  if (!ff) return // aún sin motor: la sacará el análisis
+  const dir = join(dirProyecto(id), 'pistas')
+  const destino = join(dir, 'portada.jpg')
+  const tmp = join(dir, 'portada.tmp.jpg')
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch {
+    return
+  }
+  const p = spawn(ff, ['-y', '-loglevel', 'error', '-nostdin', '-i', ruta, '-an', '-frames:v', '1', '-vf', "scale='min(1400,iw)':-2", '-q:v', '2', tmp], {
+    windowsHide: true,
+    stdio: 'ignore'
+  })
+  p.on('error', () => undefined)
+  p.on('exit', (code) => {
+    try {
+      if (code !== 0 || !existsSync(tmp) || statSync(tmp).size < 500) {
+        rmSync(tmp, { force: true })
+        return
+      }
+      if (!existsSync(destino)) renameSync(tmp, destino)
+      else rmSync(tmp, { force: true })
+      const vivo = enMemoria.get(id)
+      if (vivo && !vivo.portada) {
+        vivo.portada = true
+        avisar({ ...vivo })
+      }
+    } catch {
+      /* la portada es opcional */
+    }
+  })
+}
+
 export function crear(rutas: string[], calidad: 'alta' | 'rapida'): Proyecto[] {
   const creados: Proyecto[] = []
   for (const ruta of rutas) {
@@ -90,6 +130,7 @@ export function crear(rutas: string[], calidad: 'alta' | 'rapida'): Proyecto[] {
     cola.push(id)
     creados.push(p)
     avisar(p)
+    extraerPortadaTemprana(id, ruta)
   }
   void siguiente()
   return creados

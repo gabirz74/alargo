@@ -102,12 +102,16 @@ function Instalador(): JSX.Element {
 
 type TamSoltar = 'grande' | 'normal' | 'compacto'
 
-function Ecualizador({ className = '' }: { className?: string }): JSX.Element {
+/** Logotipo de barras: quieto, salvo un par de latidos al aparecer, al añadir algo (`latido` cambia) o con el ratón. */
+function Marca({ tam = 40, latido = 0 }: { tam?: number; latido?: number }): JSX.Element {
+  const alto = Math.round(tam * 0.46)
   return (
-    <span className={`eq flex h-7 items-end gap-[3px] ${className}`} aria-hidden="true">
-      {[0.9, 0.55, 1, 0.7, 0.4].map((h, k) => (
-        <span key={k} style={{ height: `${h * 100}%`, animationDelay: `${k * 0.13}s` }} />
-      ))}
+    <span className="marca grid shrink-0 place-items-center overflow-hidden rounded-[30%] bg-accent-soft text-accent" style={{ width: tam, height: tam }} aria-hidden="true">
+      <span key={latido} className="eq latir flex items-end gap-[3px]" style={{ height: alto }}>
+        {[0.75, 0.5, 1, 0.65, 0.4].map((h, k) => (
+          <span key={k} style={{ height: `${h * 100}%`, animationDelay: `${k * 0.11}s` }} />
+        ))}
+      </span>
     </span>
   )
 }
@@ -126,40 +130,78 @@ function useRetrasado<T>(valor: T, ms: number, cuando: (v: T) => boolean): T {
   return v
 }
 
-function Soltar({ tam: tamPedido }: { tam: TamSoltar }): JSX.Element {
+/** Mantiene en pantalla los elementos que desaparecen de una lista durante `ms`, marcados como `fuera`, para animar su salida. */
+function useConSalida<T>(items: T[], clave: (x: T) => string, ms = 360): { x: T; fuera: boolean }[] {
+  const [salientes, setSalientes] = useState<Map<string, { x: T; i: number }>>(new Map())
+  const previos = useRef<T[]>(items)
+  const claves = items.map(clave).join('|')
+  useEffect(() => {
+    const ahora = new Set(items.map(clave))
+    const idos = previos.current.map((x, i) => ({ x, i })).filter(({ x }) => !ahora.has(clave(x)))
+    previos.current = items
+    if (!idos.length) return
+    setSalientes((m) => {
+      const n = new Map(m)
+      idos.forEach((o) => n.set(clave(o.x), o))
+      return n
+    })
+    window.setTimeout(() => {
+      setSalientes((m) => {
+        const n = new Map(m)
+        idos.forEach((o) => n.delete(clave(o.x)))
+        return n
+      })
+    }, ms)
+  }, [claves]) // eslint-disable-line react-hooks/exhaustive-deps
+  const res = items.map((x) => ({ x, fuera: false }))
+  salientes.forEach(({ x, i }, k) => {
+    if (!items.some((y) => clave(y) === k)) res.splice(Math.min(i, res.length), 0, { x, fuera: true })
+  })
+  return res
+}
+
+function Soltar({ tam: tamPedido, latido }: { tam: TamSoltar; latido: number }): JSX.Element {
   const { elegirArchivos, ajustes, irA } = useStore()
   const tr = useTr()
   const [rebote, setRebote] = useState(false)
-  const [entrando, setEntrando] = useState(true)
+  const [entrando, setEntrando] = useState(true) // animación de despliegue (al montar y al volver a ser grande)
+  const tam = useRetrasado(tamPedido, 420, (t) => t === 'compacto')
+  const previo = useRef(tam)
   useEffect(() => {
+    // Cada vez que vuelve a ser la zona grande (p. ej. al borrar la última canción) se despliega otra vez.
+    if (tam === 'grande' && previo.current !== 'grande') setEntrando(true)
+    previo.current = tam
+  }, [tam])
+  useEffect(() => {
+    if (!entrando) return
     const t = window.setTimeout(() => setEntrando(false), 800)
     return () => window.clearTimeout(t)
-  }, [])
+  }, [entrando])
   useEffect(() => {
     if (!rebote) return
     const t = window.setTimeout(() => setRebote(false), 460)
     return () => window.clearTimeout(t)
   }, [rebote])
-  const tam = useRetrasado(tamPedido, 420, (t) => t === 'compacto')
   const compacto = tam === 'compacto'
   const grande = tam === 'grande'
+  const mac = useStore((s) => s.info?.plataforma === 'darwin')
   return (
     <div
-      className={`${entrando ? 'extender' : ''} no-drag relative mx-auto w-full rounded-[28px] border-2 border-dashed text-center transition-[padding,border-color,background-color,max-width] duration-500 ${
-        grande ? 'max-w-[820px] border-accent/40 bg-surface/60 px-10 py-16' : compacto ? 'max-w-[860px] border-line bg-surface/40 px-5 py-4' : 'max-w-[780px] border-line px-10 py-10'
+      className={`${entrando ? 'extender' : ''} no-drag relative mx-auto w-full text-center transition-[padding,max-width,border-radius,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.3,0.8,0.2,1)] ${
+        compacto
+          ? 'max-w-[min(100%,1040px)] rounded-[20px] border border-line bg-surface p-2 shadow-[0_1px_0_var(--line),0_12px_32px_-18px_rgb(0_0_0/0.35)]'
+          : `rounded-[32px] border-2 border-dashed ${grande ? 'max-w-[900px] border-accent/35 bg-surface/50 px-12 pb-11 pt-12' : 'max-w-[800px] border-line px-10 py-10'}`
       } ${rebote ? 'rebote' : ''}`}
     >
       {grande && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
-          <div className="absolute -top-28 left-1/2 h-64 w-[520px] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl" />
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[30px]">
+          <div className="absolute -top-32 left-1/2 h-72 w-[560px] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl" />
         </div>
       )}
       <div className="plegable" data-cerrado={compacto}>
-        <div className="flex flex-col items-center">
-          <div className={`flotar grid place-items-center rounded-2xl bg-accent-soft text-accent ${grande ? 'h-20 w-20' : 'h-14 w-14'}`}>
-            <Ecualizador className={grande ? 'h-9' : 'h-6'} />
-          </div>
-          <h1 className={`display font-bold leading-tight ${grande ? 'mt-7 text-[46px]' : 'mt-5 text-[32px]'}`}>
+        <div className="relative flex flex-col items-center">
+          <Marca tam={grande ? 76 : 56} latido={latido} />
+          <h1 className={`display font-bold leading-[1.05] tracking-tight transition-[font-size,margin] duration-500 ${grande ? 'mt-7 text-[clamp(34px,3.6vw,50px)]' : 'mt-5 text-[clamp(28px,3vw,36px)]'} text-balance`}>
             {tr('Suelta una canción para alargarla', 'Drop a track to extend it')}
           </h1>
           <p className={`mt-3 max-w-[54ch] text-soft ${grande ? 'text-[16px]' : 'text-[15px]'}`}>
@@ -173,26 +215,31 @@ function Soltar({ tam: tamPedido }: { tam: TamSoltar }): JSX.Element {
               {ajustes?.calidad === 'alta' ? tr('Calidad alta', 'High quality') : tr('Calidad rápida', 'Fast quality')}
             </button>
           </div>
-          <p className="mt-5 text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.', 'MP3, WAV, FLAC, M4A, OGG & more. Everything runs locally.')}</p>
-          <div className="my-6 flex w-full max-w-[560px] items-center gap-3 text-[11px] uppercase tracking-wider text-faint">
+          <p className="mt-4 text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.', 'MP3, WAV, FLAC, M4A, OGG & more. Everything runs locally.')}</p>
+          <div className="mb-5 mt-7 flex w-full max-w-[560px] items-center gap-3 text-[12px] text-faint">
             <span className="h-px flex-1 bg-line" />
             {tr('o pega un enlace de Spotify', 'or paste a Spotify link')}
             <span className="h-px flex-1 bg-line" />
           </div>
         </div>
       </div>
-      <div className={`flex items-center gap-3 ${compacto ? '' : 'justify-center'}`}>
+      <div className={`relative flex items-center ${compacto ? 'gap-2' : 'justify-center'}`}>
         {compacto && (
           <>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
-              <Ecualizador className="h-4" />
-            </span>
-            <Btn tam="sm" icono="subir" onClick={() => void elegirArchivos()}>
-              {tr('Añadir', 'Add')}
-            </Btn>
+            <Marca tam={44} latido={latido} />
+            <button
+              type="button"
+              onClick={() => void elegirArchivos()}
+              title={tr('O arrastra archivos a la ventana', 'Or drag files onto the window')}
+              className="no-drag flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-sunken"
+            >
+              <Icono n="mas" size={17} trazo={2} className="text-accent" />
+              {tr('Añadir canción', 'Add track')}
+            </button>
+            <span className="h-7 w-px shrink-0 bg-line" />
           </>
         )}
-        <EntradaSpotify grande={grande} onEnviar={() => setRebote(true)} />
+        <EntradaSpotify variante={compacto ? 'barra' : 'hero'} grande={grande} mac={mac} onEnviar={() => setRebote(true)} />
       </div>
     </div>
   )
@@ -202,7 +249,7 @@ type CandidatoYt = { url: string; titulo: string; canal: string; duracionS: numb
 
 const esEnlaceSpotify = (t: string): boolean => /open\.spotify\.com\/(intl-[a-z]+\/)?track\/|^spotify:track:/i.test(t.trim())
 
-function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () => void }): JSX.Element {
+function EntradaSpotify({ variante, grande, mac, onEnviar }: { variante: 'hero' | 'barra'; grande?: boolean; mac?: boolean; onEnviar: () => void }): JSX.Element {
   const tr = useTr()
   const estado = useStore((s) => s.spotify)
   const setEstado = useStore((s) => s.setSpotify)
@@ -210,6 +257,12 @@ function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () =
   const [enlace, setEnlace] = useState('')
   const [buscandoOpc, setBuscandoOpc] = useState(false)
   const [candidatos, setCandidatos] = useState<CandidatoYt[] | null>(null)
+  const [realce, setRealce] = useState(false)
+  useEffect(() => {
+    if (!realce) return
+    const t = window.setTimeout(() => setRealce(false), 720)
+    return () => window.clearTimeout(t)
+  }, [realce])
 
   useEffect(() => {
     if (estado?.fase === 'listo') {
@@ -254,13 +307,19 @@ function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () =
 
   const ocupado = activo || buscandoOpc
   const valido = esEnlaceSpotify(enlace)
+  const conTexto = enlace.trim().length > 0
+  const barra = variante === 'barra'
+  const caja = barra
+    ? `h-11 rounded-[14px] px-2 ${valido ? 'bg-accent-soft/60' : 'hover:bg-sunken/70 focus-within:bg-sunken/70'}`
+    : `rounded-2xl border bg-surface pl-4 pr-1.5 shadow-sm ${grande ? 'h-14' : 'h-12'} ${valido ? 'border-accent' : 'border-line focus-within:border-accent'}`
   return (
-    <div className={`relative min-w-0 flex-1 text-left ${grande ? 'max-w-[600px]' : 'max-w-[640px]'}`}>
-      <div className={`flex items-center gap-2 rounded-2xl border bg-surface pl-3 pr-1.5 transition-colors ${valido ? 'border-accent' : 'border-line'} ${grande ? 'h-14' : 'h-11'} focus-within:border-accent`}>
-        <Icono n="enlace" size={grande ? 18 : 16} className={valido ? 'text-accent' : 'text-faint'} />
+    <div className={`relative min-w-0 flex-1 text-left ${barra ? '' : grande ? 'max-w-[600px]' : 'max-w-[580px]'}`}>
+      <div className={`flex items-center gap-2 transition-[background-color,border-color] duration-200 ${caja} ${realce ? 'realce' : ''}`}>
+        <Icono n="enlace" size={grande ? 18 : 16} className={`shrink-0 transition-colors ${valido ? 'text-accent' : 'text-faint'}`} />
         <input
           type="text"
           value={enlace}
+          aria-label={tr('Enlace de una canción de Spotify', 'Spotify track link')}
           onChange={(e) => {
             setEnlace(e.target.value)
             setCandidatos(null)
@@ -271,19 +330,25 @@ function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () =
             if (esEnlaceSpotify(t) && !ocupado) {
               e.preventDefault()
               setEnlace(t.trim())
+              setRealce(true)
             }
           }}
           onKeyDown={(e) => e.key === 'Enter' && enviar()}
           disabled={ocupado}
-          placeholder="https://open.spotify.com/track/…"
-          className={`no-drag min-w-0 flex-1 bg-transparent outline-none disabled:opacity-60 ${grande ? 'text-[15px]' : 'text-[13px]'}`}
+          placeholder={barra ? tr('Pega un enlace de Spotify', 'Paste a Spotify link') : 'https://open.spotify.com/track/…'}
+          className={`sin-anillo no-drag min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint disabled:opacity-60 ${grande ? 'text-[15px]' : 'text-[14px]'}`}
         />
-        <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!enlace.trim() || ocupado} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
-          {buscandoOpc ? '…' : tr('Elegir versión', 'Pick audio')}
-        </Btn>
-        <Btn variante="primario" tam="sm" icono="bajar" onClick={() => enviar()} disabled={!enlace.trim() || ocupado}>
-          {tr('Descargar', 'Download')}
-        </Btn>
+        {!conTexto && !ocupado && (
+          <kbd className="hidden shrink-0 rounded-md border border-line px-1.5 py-0.5 font-sans text-[11px] text-faint sm:inline">{mac ? '⌘ V' : 'Ctrl V'}</kbd>
+        )}
+        <div className={`flex shrink-0 items-center gap-1 overflow-hidden transition-[max-width,opacity] duration-300 ease-out ${conTexto || ocupado ? 'max-w-[320px] opacity-100' : 'max-w-0 opacity-0'}`}>
+          <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!conTexto || ocupado} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
+            {buscandoOpc ? '…' : tr('Elegir versión', 'Pick audio')}
+          </Btn>
+          <Btn variante="primario" tam="sm" icono="bajar" onClick={() => enviar()} disabled={!conTexto || ocupado}>
+            {tr('Descargar', 'Download')}
+          </Btn>
+        </div>
       </div>
       {candidatos && (
         <ul className="aparecer absolute inset-x-0 top-full z-30 mt-2 rounded-2xl border border-line bg-surface p-1.5 shadow-xl">
@@ -306,7 +371,7 @@ function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () =
         </ul>
       )}
       {estado?.fase === 'error' && (
-        <p role="alert" className="aparecer mt-2 px-1 text-[12px] text-danger">
+        <p role="alert" className="aparecer absolute inset-x-0 top-full z-20 mt-2 px-2 text-[12px] text-danger">
           {estado.error ?? tr('Error desconocido', 'Unknown error')}
         </p>
       )}
@@ -314,46 +379,57 @@ function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () =
   )
 }
 
-/** Tarjeta que aparece cuando se descarga una canción desde Spotify. */
-function TarjetaDescarga(): JSX.Element | null {
+type EstadoSpotify = NonNullable<ReturnType<typeof useStore.getState>['spotify']>
+
+/** Tarjeta que aparece (y se pliega al terminar) cuando se descarga una canción desde Spotify. */
+function TarjetaDescarga(): JSX.Element {
   const tr = useTr()
-  const estado = useStore((s) => s.spotify)
+  const actual = useStore((s) => s.spotify)
   const setEstado = useStore((s) => s.setSpotify)
-  if (!estado || estado.fase === 'error') return null
-  const listo = estado.fase === 'listo'
-  const conProgreso = estado.fase === 'descargando' && estado.progreso != null
+  const visible = !!actual && actual.fase !== 'error'
+  const ultimo = useRef<EstadoSpotify | null>(null)
+  if (visible) ultimo.current = actual
+  const estado = ultimo.current
+  const listo = estado?.fase === 'listo'
+  const conProgreso = estado?.fase === 'descargando' && estado.progreso != null
   return (
-    <div className="aparecer mb-6 flex items-center gap-4 rounded-3xl bg-surface p-5 shadow-[0_1px_0_var(--line)]">
-      <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl ${listo ? 'bg-accent text-accent-ink' : 'bg-accent-soft text-accent'}`}>
-        {listo ? <Icono n="ok" size={26} trazo={2.4} className="portada-in" /> : <Icono n="bajar" size={24} className="flotar" />}
+    <div className="plegable" data-cerrado={!visible}>
+      <div>
+        {estado && (
+          <div className="aparecer mt-5 flex items-center gap-4 rounded-3xl bg-surface p-5 shadow-[0_1px_0_var(--line)]">
+            <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl transition-colors duration-300 ${listo ? 'bg-accent text-accent-ink' : 'bg-accent-soft text-accent'}`}>
+              {listo ? <Icono n="ok" size={26} trazo={2.4} className="portada-in" /> : <Icono n="bajar" size={24} className="flotar" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-[15px] font-semibold">
+                  {listo ? tr('Descargada. Empezando el análisis…', 'Downloaded. Starting analysis…') : estado.fase === 'buscando' ? tr('Buscando la canción', 'Looking up the track') : tr('Descargando', 'Downloading')}
+                </span>
+                {conProgreso && <span className="num text-[13px] text-soft">{Math.round((estado.progreso ?? 0) * 100)} %</span>}
+              </div>
+              <div className="mt-0.5 truncate text-[13px] text-soft">{estado.mensaje ?? ''}</div>
+              {conProgreso || listo ? <Barra valor={listo ? 1 : (estado.progreso ?? 0)} className="mt-3" /> : <div className="indeterminada mt-3 h-[3px] w-full rounded-full bg-line" />}
+            </div>
+            {!listo && (
+              <Btn
+                tam="sm"
+                variante="fantasma"
+                onClick={() => {
+                  void window.api.proyectos.cancelarSpotify()
+                  setEstado(null)
+                }}
+              >
+                {tr('Cancelar', 'Cancel')}
+              </Btn>
+            )}
+          </div>
+        )}
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-[15px] font-semibold">
-            {listo ? tr('Descargada. Empezando el análisis…', 'Downloaded. Starting analysis…') : estado.fase === 'buscando' ? tr('Buscando la canción', 'Looking up the track') : tr('Descargando', 'Downloading')}
-          </span>
-          {conProgreso && <span className="num text-[13px] text-soft">{Math.round((estado.progreso ?? 0) * 100)} %</span>}
-        </div>
-        <div className="mt-0.5 truncate text-[13px] text-soft">{estado.mensaje ?? ''}</div>
-        {conProgreso || listo ? <Barra valor={listo ? 1 : (estado.progreso ?? 0)} className="mt-3" /> : <div className="indeterminada mt-3 h-[3px] w-full rounded-full bg-line" />}
-      </div>
-      {!listo && (
-        <Btn
-          tam="sm"
-          variante="fantasma"
-          onClick={() => {
-            void window.api.proyectos.cancelarSpotify()
-            setEstado(null)
-          }}
-        >
-          {tr('Cancelar', 'Cancel')}
-        </Btn>
-      )}
     </div>
   )
 }
 
-/** Portada del proyecto con animación de aparición cuando llega (o marcador animado mientras tanto). */
+/** Portada del proyecto con animación de aparición cuando llega (o un marcador quieto mientras tanto). */
 function Portada({ p, tam, animar }: { p: Proyecto; tam: number; animar?: boolean }): JSX.Element {
   const [error, setError] = useState(false)
   const radio = tam >= 64 ? 'rounded-2xl' : 'rounded-xl'
@@ -369,10 +445,9 @@ function Portada({ p, tam, animar }: { p: Proyecto; tam: number; animar?: boolea
       />
     )
   }
-  const analizando = p.estado === 'analizando' || p.estado === 'en_cola'
   return (
-    <div className={`${radio} grid shrink-0 place-items-center bg-sunken text-soft`} style={{ width: tam, height: tam }}>
-      {analizando ? <Ecualizador className={tam >= 64 ? 'h-8 text-accent' : 'h-4 text-accent'} /> : <Icono n="nota" size={Math.round(tam * 0.42)} />}
+    <div className={`${radio} grid shrink-0 place-items-center bg-sunken text-faint`} style={{ width: tam, height: tam }}>
+      <Icono n="nota" size={Math.round(tam * 0.4)} />
     </div>
   )
 }
@@ -429,61 +504,69 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
   const transcurrido = p.inicio ? ahora - p.inicio : 0
   const restante = !enCola && frac > 0.08 && p.inicio ? (transcurrido / frac) * (1 - frac) : null
   return (
-    <div className="aparecer relative overflow-hidden rounded-3xl bg-surface p-7 shadow-[0_1px_0_var(--line)]">
+    <div className={`@container relative overflow-hidden rounded-3xl bg-surface shadow-[0_1px_0_var(--line)] transition-[padding] duration-500 ${enCola ? 'p-5' : 'p-7'}`}>
       {p.portada && (
         <img
           src={`media://p/${p.id}/pistas/portada.jpg`}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-72 w-72 scale-125 object-cover opacity-25 blur-3xl transition-opacity duration-700"
+          className={`pointer-events-none absolute -right-16 -top-16 h-72 w-72 scale-125 object-cover blur-3xl transition-opacity duration-700 ${enCola ? 'opacity-15' : 'opacity-30'}`}
           draggable={false}
         />
       )}
-      <div className="relative flex items-start justify-between gap-4">
-        <Portada p={p} tam={88} animar />
+      <div className="relative flex items-center justify-between gap-4">
+        <Portada p={p} tam={enCola ? 64 : 96} animar />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[12px] text-accent">
-            <span className="pulso inline-block h-2 w-2 rounded-full bg-accent" />
-            {enCola ? tr(`En cola (${posicion} por delante)`, `Queued (${posicion} ahead)`) : tr('Analizando con inteligencia artificial', 'Analyzing with local AI')}
+            <span className={`inline-block h-2 w-2 rounded-full ${enCola ? 'bg-faint' : 'pulso bg-accent'}`} />
+            <span className={enCola ? 'text-soft' : ''}>
+              {enCola
+                ? posicion <= 1
+                  ? tr('En cola: empieza cuando termine la canción de arriba', 'Queued: starts after the track above')
+                  : tr(`En cola: ${posicion} canciones por delante`, `Queued: ${posicion} tracks ahead`)
+                : tr('Analizando con inteligencia artificial', 'Analyzing with local AI')}
+            </span>
           </div>
-          <h2 className="display mt-1 truncate text-[24px] font-bold leading-tight">{p.titulo || tr('Canción', 'Track')}</h2>
+          <h2 className={`display mt-1 truncate font-bold leading-tight ${enCola ? 'text-[19px]' : 'text-[26px]'}`}>{p.titulo || tr('Canción', 'Track')}</h2>
           {p.artista && <div className="truncate text-[13px] text-soft">{p.artista}</div>}
         </div>
-        <Btn tam="sm" variante="fantasma" onClick={() => void window.api.proyectos.cancelar(p.id)}>{tr('Cancelar', 'Cancel')}</Btn>
+        <Btn tam="sm" variante="fantasma" onClick={() => void window.api.proyectos.cancelar(p.id)}>{enCola ? tr('Quitar', 'Remove') : tr('Cancelar', 'Cancel')}</Btn>
       </div>
 
       {!enCola && (
-        <div className="relative">
-          <div className="mt-6 flex items-baseline justify-between text-[13px]">
-            <span className="font-medium">{pasos[i]?.t}…</span>
-            <span className="num text-soft">{Math.round(frac * 100)} %</span>
+        <div className="relative mt-6 grid gap-x-10 gap-y-6 @2xl:grid-cols-[1fr_minmax(260px,0.9fr)]">
+          <div>
+            <div className="flex items-baseline justify-between text-[13px]">
+              <span className="font-medium">{pasos[i]?.t}…</span>
+              <span className="num text-[15px] font-semibold text-ink">{Math.round(frac * 100)} %</span>
+            </div>
+            <Barra valor={frac} className="mt-2" />
+            <div className="num mt-2 flex flex-wrap gap-x-5 text-[12px] text-faint">
+              <span>{tr('Llevamos ', 'Elapsed ')}{mmss(transcurrido)}</span>
+              {restante !== null && <span>{restante < 90000 ? tr('Quedan unos segundos (aprox.)', 'Seconds left (approx.)') : tr(`Quedan unos ${Math.max(1, Math.round(restante / 60000))} min (aprox.)`, `About ${Math.max(1, Math.round(restante / 60000))} min left (approx.)`)}</span>}
+            </div>
+            <p className="mt-5 text-[12px] leading-relaxed text-faint">
+              {alta
+                ? tr('La calidad alta usa modelos grandes: varios minutos por canción es normal.', 'High quality uses large models: a few minutes per track is normal.')
+                : tr('Unos minutos por canción es normal.', 'A few minutes per track is normal.')}{' '}
+              {tr('Puedes usar otras apps, pero no cierres Alargo. Solo se hace una vez: después, editar es instantáneo.', 'Feel free to switch apps, just keep Alargo open. It only happens once: editing afterwards is instant.')}
+            </p>
           </div>
-          <Barra valor={frac} className="mt-2" />
-          <div className="num mt-2 flex flex-wrap gap-x-5 text-[12px] text-faint">
-            <span>{tr('Llevamos ', 'Elapsed ')}{mmss(transcurrido)}</span>
-            {restante !== null && <span>{restante < 90000 ? tr('Quedan unos segundos (aprox.)', 'Seconds left (approx.)') : tr(`Quedan unos ${Math.max(1, Math.round(restante / 60000))} min (aprox.)`, `About ${Math.max(1, Math.round(restante / 60000))} min left (approx.)`)}</span>}
-          </div>
-          <ol className="mt-6 grid gap-3">
+          <ol className="grid content-start gap-3">
             {pasos.map((x, k) => (
-              <li key={x.t} className={`flex gap-3 ${k > i ? 'opacity-45' : ''}`}>
-                <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${k < i ? 'bg-accent text-accent-ink' : k === i ? 'border-2 border-accent text-accent' : 'border border-faint text-faint'}`}>
-                  {k < i ? <Icono n="ok" size={12} trazo={2.4} /> : k + 1}
+              <li key={x.t} className={`flex gap-3 transition-opacity duration-500 ${k > i ? 'opacity-45' : ''}`}>
+                <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] transition-colors duration-500 ${k < i ? 'bg-accent text-accent-ink' : k === i ? 'border-2 border-accent text-accent' : 'border border-faint text-faint'}`}>
+                  {k < i ? <Icono n="ok" size={12} trazo={2.4} className="portada-in" /> : k + 1}
                 </span>
                 <span className="min-w-0">
                   <span className={`block text-[14px] ${k === i ? 'font-semibold' : ''}`}>{x.t}</span>
-                  {k === i && <span className="block text-[13px] leading-snug text-soft">{x.d}</span>}
+                  {k === i && <span className="aparecer block text-[13px] leading-snug text-soft">{x.d}</span>}
                 </span>
               </li>
             ))}
           </ol>
         </div>
       )}
-      <p className="relative mt-6 rounded-2xl bg-sunken px-4 py-3 text-[13px] leading-relaxed text-soft">
-        {alta
-          ? tr('Es normal que tarde varios minutos por canción: la calidad alta trabaja con modelos muy grandes. No se ha colgado.', 'High quality takes a few minutes per track using large vocal isolation models. It has not frozen.')
-          : tr('Es normal que tarde unos minutos por canción. No se ha colgado.', 'Fast analysis takes a couple of minutes per track. It has not frozen.')}{' '}
-        {tr('Puedes usar otras apps mientras tanto, pero no cierres Alargo. Sólo se hace una vez por canción: después, editar y escuchar es instantáneo.', 'You can switch apps meanwhile, just keep Alargo open. Done once per track: editing afterwards is instant.')}
-      </p>
     </div>
   )
 }
@@ -503,7 +586,7 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
     })
   }
   return (
-    <li className="aparecer group relative" style={{ animationDelay: `${Math.min(orden, 12) * 45}ms` }}>
+    <div className="aparecer group relative" style={{ animationDelay: `${Math.min(orden, 12) * 45}ms` }}>
       <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-[background-color,transform] duration-200 ${listo ? 'cursor-pointer hover:-translate-y-px hover:bg-surface' : ''}`}>
         <Portada p={p} tam={48} />
         <div className="min-w-0 flex-1">
@@ -552,7 +635,7 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
           ))}
         </div>
       </div>
-    </li>
+    </div>
   )
 }
 
@@ -573,11 +656,18 @@ export function Biblioteca(): JSX.Element {
         return texto.includes(q)
       })
     : resto
+  const tarjetas = useConSalida(enCurso, (p) => p.id)
+  const filas = useConSalida(filtrados, (p) => p.id)
+  // El logotipo «late» cuando entra una canción nueva o empieza una descarga
+  const latido = proyectos.length + (spotifyActivo ? 1000 : 0)
+  const hayLista = resto.length > 0 || filas.length > 0
+  const tamSoltar: TamSoltar = enCurso.length > 0 || spotifyActivo ? 'compacto' : resto.length === 0 ? 'grande' : 'normal'
+  const barraFija = tamSoltar === 'compacto'
   return (
     <div className="flex h-full flex-col">
       <Cabecera />
-      <main className="flex-1 overflow-y-auto px-8 pb-10">
-        <div className={`mx-auto max-w-[860px] ${vacia ? 'flex min-h-full flex-col justify-center pb-14' : 'pt-2'}`}>
+      <main className="flex-1 overflow-y-auto px-[clamp(20px,4vw,64px)] pb-12">
+        <div className={`mx-auto max-w-[min(100%,1040px)] transition-[padding] duration-700 ease-[cubic-bezier(0.3,0.8,0.2,1)] ${vacia ? 'pt-[max(8px,calc(50vh-400px))]' : 'pt-2'}`}>
           {actualizacion?.hay && (
             <div className="mb-6 rounded-2xl bg-accent-soft px-5 py-3 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -619,44 +709,57 @@ export function Biblioteca(): JSX.Element {
             </div>
           )}
           {!motor ? null : listoMotor ? (
-            <>
-              <Soltar tam={enCurso.length > 0 || spotifyActivo ? 'compacto' : resto.length === 0 ? 'grande' : 'normal'} />
-              <div className="mt-6">
-                <TarjetaDescarga />
-              </div>
-            </>
+            <div className={`${barraFija ? 'sticky top-0 z-20 bg-gradient-to-b from-bg from-70% to-transparent' : ''} -mx-2 px-2 pb-3 pt-1`}>
+              <Soltar tam={tamSoltar} latido={latido} />
+              <TarjetaDescarga />
+            </div>
           ) : (
             <Instalador />
           )}
-          {enCurso.length > 0 && (
-            <div className="mb-2 grid gap-4">
-              {enCurso.map((p, k) => (
-                <Analizando key={p.id} p={p} posicion={Math.max(0, k)} />
-              ))}
-            </div>
-          )}
-          {resto.length > 0 && (
-            <section className="mt-10">
+          <div className="mt-4">
+            {tarjetas.map(({ x: p, fuera }) => (
+              <div key={p.id} className="plegable" data-cerrado={fuera}>
+                <div>
+                  <div className="aparecer pb-4">
+                    <Analizando p={p} posicion={Math.max(0, enCurso.findIndex((y) => y.id === p.id))} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="plegable libre mt-6" data-cerrado={!hayLista}>
+            <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-4">
-                <h2 className="display text-[18px] font-semibold">{tr('Tus canciones', 'Your tracks')}</h2>
+                <h2 className="display text-[19px] font-semibold">
+                  {tr('Tus canciones', 'Your tracks')}
+                  <span className="num ml-2 text-[14px] font-normal text-faint">{resto.length}</span>
+                </h2>
                 <div className="flex items-center gap-2">
                   <input
                     type="search"
                     value={busqueda}
                     onChange={(e) => setBusqueda(e.target.value)}
                     placeholder={tr('Buscar título, artista, BPM o key…', 'Search title, artist, BPM or key…')}
-                    className="no-drag h-8 w-64 rounded-xl border border-line bg-surface px-3 text-[13px] outline-none focus:border-accent"
+                    className="no-drag h-9 w-[clamp(200px,24vw,300px)] rounded-xl border border-line bg-surface px-3 text-[13px] outline-none transition-colors focus:border-accent"
                   />
                   {busqueda && <BtnIcono n="cerrar" titulo={tr('Limpiar búsqueda', 'Clear search')} onClick={() => setBusqueda('')} />}
                 </div>
               </div>
-              {filtrados.length > 0 ? (
-                <ul>{filtrados.map((p, k) => <Fila key={p.id} p={p} orden={k} />)}</ul>
+              {filas.length > 0 ? (
+                <ul>
+                  {filas.map(({ x: p, fuera }, k) => (
+                    <li key={p.id} className="plegable libre" data-cerrado={fuera}>
+                      <div>
+                        <Fila p={p} orden={k} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <p className="px-4 py-6 text-[13px] text-faint">{tr(`No hay canciones que coincidan con «${busqueda}».`, `No tracks matching "${busqueda}".`)}</p>
+                q && <p className="aparecer px-4 py-6 text-[13px] text-faint">{tr(`No hay canciones que coincidan con «${busqueda}».`, `No tracks matching "${busqueda}".`)}</p>
               )}
             </section>
-          )}
+          </div>
         </div>
       </main>
     </div>
