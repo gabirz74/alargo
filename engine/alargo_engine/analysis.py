@@ -87,6 +87,11 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
         artista = str(artista_fijo)
 
     prog.etapa("Preparando el audio", 0.0, 0.04)
+    # Portada al principio (sin pisar la de Spotify) para que la biblioteca la muestre durante el análisis.
+    ruta_portada = project.ruta(proj, "pistas", "portada.jpg")
+    os.makedirs(os.path.dirname(ruta_portada), exist_ok=True)
+    tiene_portada = os.path.exists(ruta_portada) or portada.extraer(entrada, ruta_portada)
+    prog.set(0.3, "portada" if tiene_portada else None)
     wav = project.ruta(trabajo, "original.wav")
     run_ffmpeg(["-i", entrada, "-vn", "-ar", str(SR), "-ac", "2", "-c:a", "pcm_f32le", wav])
     prog.set(1.0)
@@ -179,7 +184,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
         S = {n: (x * escala_flac).astype(np.float32) for n, x in S.items()}
     for n, x in S.items():
         project.guardar_pista(proj, n, x)
-    tiene_portada = portada.extraer(entrada, project.ruta(proj, "pistas", "portada.jpg")) or os.path.exists(project.ruta(proj, "pistas", "portada.jpg"))
+    tiene_portada = tiene_portada or os.path.exists(ruta_portada)
     escala = float(max(np.abs(S["original"]).max(), 1e-6))
     picos = dict(bandas=dsp.picos_bandas(S["original"], 100), original=dsp.picos(S["original"], 100, escala), voz=dsp.picos(S["voz"], 100, escala), inst=dsp.picos(S["inst"], 100, escala))
     project.escribir_json(project.ruta(proj, "picos.json"), picos)

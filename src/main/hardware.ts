@@ -120,7 +120,9 @@ export function detectarHardware(): Hardware {
       tiempoEstimadoAlta: '~15–40 min por canción',
       tiempoEstimadoRapida: '~3–8 min por canción',
       aviso: gpuOtro
-        ? `Gráfica detectada: ${gpuOtro}. La IA solo acelera en tarjetas NVIDIA o Mac Apple Silicon, así que usará el procesador y recomendamos calidad Rápida.`
+        ? /amd|radeon/i.test(gpuOtro)
+          ? `Gráfica AMD detectada (${gpuOtro}). Todavía no hay aceleración estable para AMD en Windows, así que la IA usará el procesador; recomendamos calidad Rápida.`
+          : `Gráfica detectada: ${gpuOtro}. La IA solo acelera en tarjetas NVIDIA o Mac Apple Silicon, así que usará el procesador y recomendamos calidad Rápida.`
         : 'No se detectó tarjeta gráfica NVIDIA; se usará el procesador y recomendamos calidad Rápida.'
     }
     return cache

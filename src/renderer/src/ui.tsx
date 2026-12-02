@@ -30,7 +30,9 @@ const RUTAS: Record<string, string> = {
   silencio: 'M4 10v4h4l5 4V6l-5 4zM17 9l4 6M21 9l-4 6',
   teclado: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8',
   ayuda: 'M9.5 9a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.01',
-  puntos: 'M5 12h.01M12 12h.01M19 12h.01'
+  puntos: 'M5 12h.01M12 12h.01M19 12h.01',
+  enlace: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
+  subir: 'M12 16V5m0 0l-4 4m4-4l4 4M5 20h14'
 }
 
 export function Icono({ n, size = 18, className = '', trazo = 1.7 }: { n: keyof typeof RUTAS | string; size?: number; className?: string; trazo?: number }): JSX.Element {
@@ -77,21 +79,42 @@ export function BtnIcono({ n, onClick, titulo, disabled, activo }: { n: string; 
   )
 }
 
-export function Segmentado<T extends string | number>({ valor, opciones, onChange, ancho }: { valor: T; opciones: { v: T; t: string; titulo?: string }[]; onChange: (v: T) => void; ancho?: boolean }): JSX.Element {
+export function Segmentado<T extends string | number>({ valor, opciones, onChange, ancho, desactivado }: { valor: T; opciones: { v: T; t: string; titulo?: string; no?: string | false | null }[]; onChange: (v: T) => void; ancho?: boolean; desactivado?: string | false | null }): JSX.Element {
   return (
-    <div role="radiogroup" className={`inline-flex rounded-xl bg-sunken p-0.5 ${ancho ? 'w-full' : ''}`}>
-      {opciones.map((o) => (
-        <button key={String(o.v)} type="button" role="radio" aria-checked={o.v === valor} title={o.titulo} onClick={() => onChange(o.v)} className={`h-8 rounded-[10px] px-3 text-[13px] transition-colors ${ancho ? 'flex-1' : ''} ${o.v === valor ? 'bg-surface text-ink shadow-sm font-medium' : 'text-soft hover:text-ink'}`}>
-          {o.t}
-        </button>
-      ))}
+    <div role="radiogroup" title={desactivado || undefined} className={`inline-flex rounded-xl bg-sunken p-0.5 ${ancho ? 'w-full' : ''} ${desactivado ? 'opacity-45' : ''}`}>
+      {opciones.map((o) => {
+        const bloq = desactivado || o.no
+        return (
+          <button
+            key={String(o.v)}
+            type="button"
+            role="radio"
+            aria-checked={o.v === valor}
+            aria-disabled={!!bloq}
+            title={o.no || o.titulo}
+            onClick={() => !bloq && onChange(o.v)}
+            className={`h-8 rounded-[10px] px-3 text-[13px] transition-colors ${ancho ? 'flex-1' : ''} ${o.v === valor ? 'bg-surface text-ink shadow-sm font-medium' : bloq ? 'cursor-not-allowed text-faint line-through decoration-faint/60' : 'text-soft hover:text-ink'}`}
+          >
+            {o.t}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-export function Interruptor({ valor, onChange, etiqueta }: { valor: boolean; onChange: (v: boolean) => void; etiqueta: string }): JSX.Element {
+export function Interruptor({ valor, onChange, etiqueta, bloqueado }: { valor: boolean; onChange: (v: boolean) => void; etiqueta: string; bloqueado?: string | false | null }): JSX.Element {
   return (
-    <button type="button" role="switch" aria-checked={valor} aria-label={etiqueta} onClick={() => onChange(!valor)} className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors ${valor ? 'bg-accent' : 'bg-line'}`}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={valor}
+      aria-label={etiqueta}
+      aria-disabled={!!bloqueado}
+      title={bloqueado || undefined}
+      onClick={() => (valor || !bloqueado) && onChange(!valor)}
+      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors ${valor ? 'bg-accent' : 'bg-line'} ${bloqueado && !valor ? 'cursor-not-allowed opacity-40' : ''}`}
+    >
       <span className={`absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all ${valor ? 'left-[19px]' : 'left-[3px]'}`} />
     </button>
   )

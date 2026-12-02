@@ -693,3 +693,34 @@ if __name__ == "__main__":
 
 
 
+
+
+class ConflictosV210(unittest.TestCase):
+    def test_efectos_que_se_pisan_quedan_solo_uno(self):
+        ed = render.normalizar_edicion({})
+        for k in ("corte", "freno", "tartamudeo"):
+            ed["fx"]["intro"][k]["on"] = True
+        for k in ("silencio", "freno", "tartamudeo"):
+            ed["fx"]["transicion"][k]["on"] = True
+        ed["fx"]["salida"]["corte_ritmico"]["on"] = True
+        ed["fx"]["salida"]["freno"]["on"] = True
+        ed = render.normalizar_edicion(ed)
+        self.assertEqual([k for k in ("corte", "freno", "tartamudeo") if ed["fx"]["intro"][k]["on"]], ["corte"])
+        self.assertEqual([k for k in ("silencio", "freno", "tartamudeo") if ed["fx"]["transicion"][k]["on"]], ["silencio"])
+        self.assertFalse(ed["fx"]["salida"]["freno"]["on"])
+
+    def test_solapar_apaga_silencio_y_freno_de_intro(self):
+        ed = render.normalizar_edicion({})
+        ed["intro"]["enlace"]["tipo"] = "solapar"
+        ed["fx"]["intro"]["corte"]["on"] = True
+        ed["fx"]["intro"]["freno"]["on"] = True
+        ed = render.normalizar_edicion(ed)
+        self.assertFalse(ed["fx"]["intro"]["corte"]["on"])
+        self.assertFalse(ed["fx"]["intro"]["freno"]["on"])
+
+    def test_capas_sin_ninguna_capa_se_desactivan(self):
+        ed = render.normalizar_edicion({})
+        ed["intro"]["capas"]["on"] = True
+        for k in ("bateria", "bajo", "melodia", "voz"):
+            ed["intro"]["capas"][k]["on"] = False
+        self.assertFalse(render.normalizar_edicion(ed)["intro"]["capas"]["on"])

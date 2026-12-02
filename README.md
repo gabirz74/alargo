@@ -41,6 +41,8 @@ La instalación de la app pesa unos 170 MB. Al abrirla por primera vez detecta t
 
 Tiempos orientativos por canción (3–4 min): **~45–90 s** en Windows con GPU NVIDIA (CUDA), **~3–4 min** en Mac Apple Silicon (M1–M5) en calidad alta (**~30–60 s** en rápida), y **~3–8 min** en modo rápido en equipos solo CPU (AMD/Intel sin CUDA).
 
+En Windows con NVIDIA se instala PyTorch con CUDA 12.6 y, si el driver es antiguo, se prueba automáticamente CUDA 11.8 antes de recurrir al procesador. Las gráficas AMD aún usan el procesador.
+
 Cada canción analizada guarda sus pistas separadas (unos 80–150 MB) para poder editarla; se liberan al quitar la canción de la biblioteca. En *Ajustes → Espacio en disco* puedes ver cuánto ocupa todo y desinstalar el motor.
 
 ## Instalación

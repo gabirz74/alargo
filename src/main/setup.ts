@@ -158,48 +158,57 @@ export async function instalarMotor(
       let fallbackCpu = false
 
       if (hw.tipo === 'cuda') {
-        try {
-          enviar({ fase: 'Instalando aceleración NVIDIA (CUDA)', fraction: 0.12, detalle: hw.gpu ?? undefined })
-          await ejecutar(
-            uv,
-            ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '--index-url', 'https://download.pytorch.org/whl/cu126', 'torch', 'torchaudio', 'torchvision'],
-            env,
-            alLog
-          )
-          await ejecutar(
-            uv,
-            [
-              'pip',
-              'install',
-              '--python',
+        // CUDA 12.6 (drivers NVIDIA recientes) y, si falla, CUDA 11.8 (drivers más antiguos). Solo si ambas fallan, CPU.
+        const variantes = ['cu126', 'cu118'] as const
+        const errores: string[] = []
+        for (const cu of variantes) {
+          try {
+            const indice = `https://download.pytorch.org/whl/${cu}`
+            enviar({ fase: `Instalando aceleración NVIDIA (CUDA ${cu === 'cu126' ? '12.6' : '11.8'})`, fraction: 0.12, detalle: hw.gpu ?? undefined })
+            if (errores.length) {
+              rmSync(d.venv, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+              await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})
+            }
+            await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '--index-url', indice, 'torch', 'torchaudio', 'torchvision'], env, alLog)
+            // Fijar exactamente el torch CUDA instalado: así el resto de paquetes (de PyPI) nunca lo cambian por la versión solo-CPU de PyPI.
+            const versiones: string[] = []
+            await ejecutar(
               pythonDelEntorno(),
-              '--no-cache',
-              '--index-url',
-              'https://download.pytorch.org/whl/cu126',
-              '--extra-index-url',
-              'https://pypi.org/simple',
-              '-r',
-              archivoReq('cuda')
-            ],
-            env,
-            alLog
-          )
-          await ejecutar(
-            pythonDelEntorno(),
-            ['-c', 'import torch; assert torch.cuda.is_available(); assert torch.zeros(1, device="cuda").sum().item() == 0'],
-            env,
-            () => {}
-          )
-          modoFinal = 'cuda'
-        } catch (errCuda: any) {
-          // Si el driver NVIDIA no soporta CUDA 12.6 o falla la red de PyTorch, registrar y volver limpiamente a CPU
+              ['-c', 'import importlib.metadata as m\nfor p in ("torch","torchaudio","torchvision"): print(p + "==" + m.version(p))'],
+              env,
+              (l) => /^torch(audio|vision)?==/.test(l) && versiones.push(l)
+            )
+            if (!versiones.some((v) => v.startsWith('torch==') && v.includes('+cu'))) throw new Error('PyTorch instalado sin CUDA: ' + versiones.join(', '))
+            const restricciones = join(d.engine, 'torch-cuda.txt')
+            writeFileSync(restricciones, versiones.join('\n') + '\n')
+            await ejecutar(
+              uv,
+              ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-c', restricciones, '--extra-index-url', indice, '--index-strategy', 'unsafe-best-match', '-r', archivoReq('cuda')],
+              env,
+              alLog
+            )
+            await ejecutar(
+              pythonDelEntorno(),
+              ['-c', 'import torch; assert torch.cuda.is_available(); assert torch.zeros(1, device="cuda").sum().item() == 0'],
+              env,
+              () => {}
+            )
+            modoFinal = 'cuda'
+            break
+          } catch (errCuda: any) {
+            errores.push(`${cu}: ${errCuda?.message ?? errCuda}`)
+          }
+        }
+        if (modoFinal !== 'cuda') {
+          // Si el driver NVIDIA no soporta ninguna versión de CUDA o falla la red de PyTorch, registrar y volver limpiamente a CPU
           try {
             mkdirSync(d.logs, { recursive: true })
-            writeFileSync(join(d.logs, 'motor.log'), `[setup] CUDA fallback a CPU: ${errCuda?.message ?? errCuda}\n`, { flag: 'a' })
+            writeFileSync(join(d.logs, 'motor.log'), `[setup] CUDA fallback a CPU:\n${errores.join('\n')}\n`, { flag: 'a' })
           } catch {
             /* opcional */
           }
           fallbackCpu = true
+          enviar({ fase: 'Instalando los componentes de audio (procesador)', fraction: 0.3 })
           rmSync(d.venv, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
           await ejecutar(uv, ['venv', d.venv, '--python', '3.12', '--managed-python'], env, () => {})
           await ejecutar(uv, ['pip', 'install', '--python', pythonDelEntorno(), '--no-cache', '-r', archivoReq('cpu')], env, alLog)

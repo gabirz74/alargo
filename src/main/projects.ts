@@ -119,6 +119,7 @@ export function crearDesdeTemporal(
     id,
     titulo,
     artista,
+    portada: !!(extras?.portada && extras.portada.length > 0),
     archivo: fuente,
     creado: new Date().toISOString(),
     calidad,
@@ -166,6 +167,7 @@ async function siguiente(): Promise<void> {
       (pr) => {
         p.progreso = pr.fraction
         p.etapa = pr.stage
+        if (!p.portada && (pr.message === 'portada' || existsSync(join(dirProyecto(id), 'pistas', 'portada.jpg')))) p.portada = true
         avisar(p)
       }
     )

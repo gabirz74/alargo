@@ -100,44 +100,116 @@ function Instalador(): JSX.Element {
   )
 }
 
-function Soltar({ compacto }: { compacto?: boolean }): JSX.Element {
+type TamSoltar = 'grande' | 'normal' | 'compacto'
+
+function Ecualizador({ className = '' }: { className?: string }): JSX.Element {
+  return (
+    <span className={`eq flex h-7 items-end gap-[3px] ${className}`} aria-hidden="true">
+      {[0.9, 0.55, 1, 0.7, 0.4].map((h, k) => (
+        <span key={k} style={{ height: `${h * 100}%`, animationDelay: `${k * 0.13}s` }} />
+      ))}
+    </span>
+  )
+}
+
+/** Retrasa el paso a compacto para que primero se vea el rebote y luego se pliegue hacia arriba. */
+function useRetrasado<T>(valor: T, ms: number, cuando: (v: T) => boolean): T {
+  const [v, setV] = useState(valor)
+  useEffect(() => {
+    if (!cuando(valor)) {
+      setV(valor)
+      return
+    }
+    const t = window.setTimeout(() => setV(valor), ms)
+    return () => window.clearTimeout(t)
+  }, [valor]) // eslint-disable-line react-hooks/exhaustive-deps
+  return v
+}
+
+function Soltar({ tam: tamPedido }: { tam: TamSoltar }): JSX.Element {
   const { elegirArchivos, ajustes, irA } = useStore()
   const tr = useTr()
+  const [rebote, setRebote] = useState(false)
+  const [entrando, setEntrando] = useState(true)
+  useEffect(() => {
+    const t = window.setTimeout(() => setEntrando(false), 800)
+    return () => window.clearTimeout(t)
+  }, [])
+  useEffect(() => {
+    if (!rebote) return
+    const t = window.setTimeout(() => setRebote(false), 460)
+    return () => window.clearTimeout(t)
+  }, [rebote])
+  const tam = useRetrasado(tamPedido, 420, (t) => t === 'compacto')
+  const compacto = tam === 'compacto'
+  const grande = tam === 'grande'
   return (
-    <div className={`mx-auto flex w-full max-w-[760px] flex-col items-center rounded-[28px] border-2 border-dashed border-line px-10 text-center transition-colors ${compacto ? 'py-8' : 'py-14'}`}>
-      <div className="grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-accent">
-        <Icono n="nota" size={26} />
+    <div
+      className={`${entrando ? 'extender' : ''} no-drag relative mx-auto w-full rounded-[28px] border-2 border-dashed text-center transition-[padding,border-color,background-color,max-width] duration-500 ${
+        grande ? 'max-w-[820px] border-accent/40 bg-surface/60 px-10 py-16' : compacto ? 'max-w-[860px] border-line bg-surface/40 px-5 py-4' : 'max-w-[780px] border-line px-10 py-10'
+      } ${rebote ? 'rebote' : ''}`}
+    >
+      {grande && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
+          <div className="absolute -top-28 left-1/2 h-64 w-[520px] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl" />
+        </div>
+      )}
+      <div className="plegable" data-cerrado={compacto}>
+        <div className="flex flex-col items-center">
+          <div className={`flotar grid place-items-center rounded-2xl bg-accent-soft text-accent ${grande ? 'h-20 w-20' : 'h-14 w-14'}`}>
+            <Ecualizador className={grande ? 'h-9' : 'h-6'} />
+          </div>
+          <h1 className={`display font-bold leading-tight ${grande ? 'mt-7 text-[46px]' : 'mt-5 text-[32px]'}`}>
+            {tr('Suelta una canción para alargarla', 'Drop a track to extend it')}
+          </h1>
+          <p className={`mt-3 max-w-[54ch] text-soft ${grande ? 'text-[16px]' : 'text-[15px]'}`}>
+            {tr('Alargo añade una intro instrumental con ritmo para mezclar y deja el último estribillo en acapela. Después lo ajustas todo a tu gusto.', 'Alargo adds a rhythm-tight instrumental intro and tail acapella/outro. Fine-tune everything afterwards.')}
+          </p>
+          <div className="mt-7 flex items-center gap-3">
+            <Btn variante="primario" tam="lg" icono="subir" onClick={() => void elegirArchivos()}>
+              {tr('Elegir archivos', 'Choose files')}
+            </Btn>
+            <button type="button" onClick={() => irA('ajustes')} className="no-drag text-[13px] text-soft underline-offset-4 hover:text-ink hover:underline">
+              {ajustes?.calidad === 'alta' ? tr('Calidad alta', 'High quality') : tr('Calidad rápida', 'Fast quality')}
+            </button>
+          </div>
+          <p className="mt-5 text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.', 'MP3, WAV, FLAC, M4A, OGG & more. Everything runs locally.')}</p>
+          <div className="my-6 flex w-full max-w-[560px] items-center gap-3 text-[11px] uppercase tracking-wider text-faint">
+            <span className="h-px flex-1 bg-line" />
+            {tr('o pega un enlace de Spotify', 'or paste a Spotify link')}
+            <span className="h-px flex-1 bg-line" />
+          </div>
+        </div>
       </div>
-      <h1 className="display mt-6 text-[34px] font-bold leading-tight">{tr('Suelta una canción para alargarla', 'Drop a track to extend it')}</h1>
-      <p className={`mt-3 max-w-[50ch] text-[15px] text-soft ${compacto ? 'hidden' : ''}`}>
-        {tr('Alargo añade una intro instrumental con ritmo para mezclar y deja el último estribillo en acapela. Después lo ajustas todo a tu gusto.', 'Alargo adds a rhythm-tight instrumental intro and tail acapella/outro. Fine-tune everything afterwards.')}
-      </p>
-      <div className="mt-7 flex items-center gap-3">
-        <Btn variante="primario" tam="lg" onClick={() => void elegirArchivos()}>
-          {tr('Elegir archivos', 'Choose files')}
-        </Btn>
-        <button type="button" onClick={() => irA('ajustes')} className="no-drag text-[13px] text-soft underline-offset-4 hover:text-ink hover:underline">
-          {ajustes?.calidad === 'alta' ? tr('Calidad alta', 'High quality') : tr('Calidad rápida', 'Fast quality')}
-        </button>
+      <div className={`flex items-center gap-3 ${compacto ? '' : 'justify-center'}`}>
+        {compacto && (
+          <>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+              <Ecualizador className="h-4" />
+            </span>
+            <Btn tam="sm" icono="subir" onClick={() => void elegirArchivos()}>
+              {tr('Añadir', 'Add')}
+            </Btn>
+          </>
+        )}
+        <EntradaSpotify grande={grande} onEnviar={() => setRebote(true)} />
       </div>
-      <p className="mt-6 text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.', 'MP3, WAV, FLAC, M4A, OGG & more. Everything runs locally.')}</p>
-      <EntradaSpotify />
     </div>
   )
 }
 
 type CandidatoYt = { url: string; titulo: string; canal: string; duracionS: number; puntos: number }
 
-function EntradaSpotify(): JSX.Element {
+const esEnlaceSpotify = (t: string): boolean => /open\.spotify\.com\/(intl-[a-z]+\/)?track\/|^spotify:track:/i.test(t.trim())
+
+function EntradaSpotify({ grande, onEnviar }: { grande?: boolean; onEnviar: () => void }): JSX.Element {
   const tr = useTr()
   const estado = useStore((s) => s.spotify)
   const setEstado = useStore((s) => s.setSpotify)
   const activo = estado?.fase === 'buscando' || estado?.fase === 'descargando'
-  const [abierto, setAbierto] = useState(activo)
   const [enlace, setEnlace] = useState('')
   const [buscandoOpc, setBuscandoOpc] = useState(false)
   const [candidatos, setCandidatos] = useState<CandidatoYt[] | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (estado?.fase === 'listo') {
@@ -146,14 +218,11 @@ function EntradaSpotify(): JSX.Element {
     }
   }, [estado?.fase])
 
-  useEffect(() => {
-    if (abierto) window.setTimeout(() => inputRef.current?.focus(), 50)
-  }, [abierto])
-
   const enviar = (ytUrl?: string): void => {
     const url = enlace.trim()
     if (!url || activo || buscandoOpc) return
-    setEstado({ fase: 'buscando', mensaje: tr('Buscando enlace…', 'Fetching track…') })
+    onEnviar()
+    setEstado({ fase: 'buscando', mensaje: tr('Buscando la canción…', 'Fetching track…') })
     setCandidatos(null)
     void window.api.proyectos.desdeSpotify(url, ytUrl)
   }
@@ -183,69 +252,44 @@ function EntradaSpotify(): JSX.Element {
     }
   }
 
-  const faseMensaje = (): string => {
-    if (!estado) return ''
-    if (estado.fase === 'listo') return tr('✓ Descargado, analizando…', '✓ Downloaded, analyzing…')
-    if (estado.fase === 'error') return estado.error ?? tr('Error desconocido', 'Unknown error')
-    if (estado.fase === 'descargando' && estado.progreso != null) {
-      const base = estado.mensaje ? `${estado.mensaje} · ` : tr('Descargando… ', 'Downloading… ')
-      return `${base}${Math.round(estado.progreso * 100)} %`
-    }
-    return estado.mensaje ?? ''
-  }
-
-  if (!abierto) {
-    return (
-      <button type="button" onClick={() => setAbierto(true)} className="no-drag mt-4 text-[13px] text-soft underline-offset-4 hover:text-ink hover:underline">
-        {tr('O pega un enlace de Spotify', 'Or paste a Spotify track link')}
-      </button>
-    )
-  }
-
+  const ocupado = activo || buscandoOpc
+  const valido = esEnlaceSpotify(enlace)
   return (
-    <div className="mt-5 w-full max-w-[540px]">
-      <div className="flex gap-2">
+    <div className={`relative min-w-0 flex-1 text-left ${grande ? 'max-w-[600px]' : 'max-w-[640px]'}`}>
+      <div className={`flex items-center gap-2 rounded-2xl border bg-surface pl-3 pr-1.5 transition-colors ${valido ? 'border-accent' : 'border-line'} ${grande ? 'h-14' : 'h-11'} focus-within:border-accent`}>
+        <Icono n="enlace" size={grande ? 18 : 16} className={valido ? 'text-accent' : 'text-faint'} />
         <input
-          ref={inputRef}
           type="text"
           value={enlace}
-          onChange={(e) => { setEnlace(e.target.value); setCandidatos(null) }}
+          onChange={(e) => {
+            setEnlace(e.target.value)
+            setCandidatos(null)
+            if (estado?.fase === 'error') setEstado(null)
+          }}
+          onPaste={(e) => {
+            const t = e.clipboardData.getData('text')
+            if (esEnlaceSpotify(t) && !ocupado) {
+              e.preventDefault()
+              setEnlace(t.trim())
+            }
+          }}
           onKeyDown={(e) => e.key === 'Enter' && enviar()}
-          disabled={activo || buscandoOpc}
+          disabled={ocupado}
           placeholder="https://open.spotify.com/track/…"
-          className="no-drag min-w-0 flex-1 rounded-xl border border-line bg-sunken px-3 py-2 text-[13px] outline-none focus:border-accent disabled:opacity-60"
+          className={`no-drag min-w-0 flex-1 bg-transparent outline-none disabled:opacity-60 ${grande ? 'text-[15px]' : 'text-[13px]'}`}
         />
-        <Btn variante="primario" tam="sm" onClick={() => enviar()} disabled={!enlace.trim() || activo || buscandoOpc}>
-          {activo ? '…' : tr('Descargar', 'Download')}
-        </Btn>
-        <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!enlace.trim() || activo || buscandoOpc} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
+        <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!enlace.trim() || ocupado} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
           {buscandoOpc ? '…' : tr('Elegir versión', 'Pick audio')}
         </Btn>
-        {activo || buscandoOpc ? (
-          <Btn
-            tam="sm"
-            variante="fantasma"
-            onClick={() => {
-              void window.api.proyectos.cancelarSpotify()
-              setBuscandoOpc(false)
-              setEstado(null)
-            }}
-          >
-            {tr('Cancelar', 'Cancel')}
-          </Btn>
-        ) : (
-          <BtnIcono n="cerrar" titulo={tr('Cerrar', 'Close')} onClick={() => { setAbierto(false); setEnlace(''); setEstado(null); setCandidatos(null) }} />
-        )}
+        <Btn variante="primario" tam="sm" icono="bajar" onClick={() => enviar()} disabled={!enlace.trim() || ocupado}>
+          {tr('Descargar', 'Download')}
+        </Btn>
       </div>
       {candidatos && (
-        <ul className="mt-2 rounded-2xl border border-line bg-sunken p-1.5 text-left">
+        <ul className="aparecer absolute inset-x-0 top-full z-30 mt-2 rounded-2xl border border-line bg-surface p-1.5 shadow-xl">
           {candidatos.map((c) => (
             <li key={c.url}>
-              <button
-                type="button"
-                onClick={() => enviar(c.url)}
-                className="no-drag flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-[12px] hover:bg-surface"
-              >
+              <button type="button" onClick={() => enviar(c.url)} className="no-drag flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-[12px] hover:bg-sunken">
                 <span className="min-w-0 flex-1 truncate">
                   <b className="font-medium text-ink">{c.titulo}</b>
                   <span className="ml-2 text-faint">{c.canal}</span>
@@ -254,13 +298,81 @@ function EntradaSpotify(): JSX.Element {
               </button>
             </li>
           ))}
+          <li>
+            <button type="button" onClick={() => setCandidatos(null)} className="no-drag w-full rounded-xl px-3 py-1.5 text-[12px] text-faint hover:text-ink">
+              {tr('Cerrar', 'Close')}
+            </button>
+          </li>
         </ul>
       )}
-      {estado && (
-        <p className={`mt-2 truncate text-[12px] ${estado.fase === 'error' ? 'text-danger' : estado.fase === 'listo' ? 'text-accent' : 'text-soft'}`}>
-          {faseMensaje()}
+      {estado?.fase === 'error' && (
+        <p role="alert" className="aparecer mt-2 px-1 text-[12px] text-danger">
+          {estado.error ?? tr('Error desconocido', 'Unknown error')}
         </p>
       )}
+    </div>
+  )
+}
+
+/** Tarjeta que aparece cuando se descarga una canción desde Spotify. */
+function TarjetaDescarga(): JSX.Element | null {
+  const tr = useTr()
+  const estado = useStore((s) => s.spotify)
+  const setEstado = useStore((s) => s.setSpotify)
+  if (!estado || estado.fase === 'error') return null
+  const listo = estado.fase === 'listo'
+  const conProgreso = estado.fase === 'descargando' && estado.progreso != null
+  return (
+    <div className="aparecer mb-6 flex items-center gap-4 rounded-3xl bg-surface p-5 shadow-[0_1px_0_var(--line)]">
+      <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl ${listo ? 'bg-accent text-accent-ink' : 'bg-accent-soft text-accent'}`}>
+        {listo ? <Icono n="ok" size={26} trazo={2.4} className="portada-in" /> : <Icono n="bajar" size={24} className="flotar" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="truncate text-[15px] font-semibold">
+            {listo ? tr('Descargada. Empezando el análisis…', 'Downloaded. Starting analysis…') : estado.fase === 'buscando' ? tr('Buscando la canción', 'Looking up the track') : tr('Descargando', 'Downloading')}
+          </span>
+          {conProgreso && <span className="num text-[13px] text-soft">{Math.round((estado.progreso ?? 0) * 100)} %</span>}
+        </div>
+        <div className="mt-0.5 truncate text-[13px] text-soft">{estado.mensaje ?? ''}</div>
+        {conProgreso || listo ? <Barra valor={listo ? 1 : (estado.progreso ?? 0)} className="mt-3" /> : <div className="indeterminada mt-3 h-[3px] w-full rounded-full bg-line" />}
+      </div>
+      {!listo && (
+        <Btn
+          tam="sm"
+          variante="fantasma"
+          onClick={() => {
+            void window.api.proyectos.cancelarSpotify()
+            setEstado(null)
+          }}
+        >
+          {tr('Cancelar', 'Cancel')}
+        </Btn>
+      )}
+    </div>
+  )
+}
+
+/** Portada del proyecto con animación de aparición cuando llega (o marcador animado mientras tanto). */
+function Portada({ p, tam, animar }: { p: Proyecto; tam: number; animar?: boolean }): JSX.Element {
+  const [error, setError] = useState(false)
+  const radio = tam >= 64 ? 'rounded-2xl' : 'rounded-xl'
+  if (p.portada && !error) {
+    return (
+      <img
+        src={`media://p/${p.id}/pistas/portada.jpg`}
+        alt=""
+        onError={() => setError(true)}
+        className={`${radio} shrink-0 object-cover shadow-md ${animar ? 'portada-in' : ''}`}
+        style={{ width: tam, height: tam }}
+        draggable={false}
+      />
+    )
+  }
+  const analizando = p.estado === 'analizando' || p.estado === 'en_cola'
+  return (
+    <div className={`${radio} grid shrink-0 place-items-center bg-sunken text-soft`} style={{ width: tam, height: tam }}>
+      {analizando ? <Ecualizador className={tam >= 64 ? 'h-8 text-accent' : 'h-4 text-accent'} /> : <Icono n="nota" size={Math.round(tam * 0.42)} />}
     </div>
   )
 }
@@ -317,9 +429,19 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
   const transcurrido = p.inicio ? ahora - p.inicio : 0
   const restante = !enCola && frac > 0.08 && p.inicio ? (transcurrido / frac) * (1 - frac) : null
   return (
-    <div className="rounded-3xl bg-surface p-7 shadow-[0_1px_0_var(--line)]">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+    <div className="aparecer relative overflow-hidden rounded-3xl bg-surface p-7 shadow-[0_1px_0_var(--line)]">
+      {p.portada && (
+        <img
+          src={`media://p/${p.id}/pistas/portada.jpg`}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-72 w-72 scale-125 object-cover opacity-25 blur-3xl transition-opacity duration-700"
+          draggable={false}
+        />
+      )}
+      <div className="relative flex items-start justify-between gap-4">
+        <Portada p={p} tam={88} animar />
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[12px] text-accent">
             <span className="pulso inline-block h-2 w-2 rounded-full bg-accent" />
             {enCola ? tr(`En cola (${posicion} por delante)`, `Queued (${posicion} ahead)`) : tr('Analizando con inteligencia artificial', 'Analyzing with local AI')}
@@ -331,7 +453,7 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
       </div>
 
       {!enCola && (
-        <>
+        <div className="relative">
           <div className="mt-6 flex items-baseline justify-between text-[13px]">
             <span className="font-medium">{pasos[i]?.t}…</span>
             <span className="num text-soft">{Math.round(frac * 100)} %</span>
@@ -354,9 +476,9 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
               </li>
             ))}
           </ol>
-        </>
+        </div>
       )}
-      <p className="mt-6 rounded-2xl bg-sunken px-4 py-3 text-[13px] leading-relaxed text-soft">
+      <p className="relative mt-6 rounded-2xl bg-sunken px-4 py-3 text-[13px] leading-relaxed text-soft">
         {alta
           ? tr('Es normal que tarde varios minutos por canción: la calidad alta trabaja con modelos muy grandes. No se ha colgado.', 'High quality takes a few minutes per track using large vocal isolation models. It has not frozen.')
           : tr('Es normal que tarde unos minutos por canción. No se ha colgado.', 'Fast analysis takes a couple of minutes per track. It has not frozen.')}{' '}
@@ -366,7 +488,7 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
   )
 }
 
-function Fila({ p }: { p: Proyecto }): JSX.Element {
+function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
   const { abrir, avisar } = useStore()
   const tr = useTr()
   const [confirmar, setConfirmar] = useState(false)
@@ -381,15 +503,9 @@ function Fila({ p }: { p: Proyecto }): JSX.Element {
     })
   }
   return (
-    <li className="group relative">
-      <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-colors ${listo ? 'cursor-pointer hover:bg-surface' : ''}`}>
-        {p.portada ? (
-          <img src={`media://p/${p.id}/pistas/portada.jpg`} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" draggable={false} />
-        ) : (
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sunken text-soft">
-            <Icono n="nota" size={18} />
-          </div>
-        )}
+    <li className="aparecer group relative" style={{ animationDelay: `${Math.min(orden, 12) * 45}ms` }}>
+      <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-[background-color,transform] duration-200 ${listo ? 'cursor-pointer hover:-translate-y-px hover:bg-surface' : ''}`}>
+        <Portada p={p} tam={48} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{p.titulo || tr('Sin título', 'Untitled')}</div>
           <div className="truncate text-[13px] text-soft">
@@ -444,7 +560,10 @@ export function Biblioteca(): JSX.Element {
   const { proyectos, motor, actualizacion, actualizando, instalarActualizacion, descartarActualizacion } = useStore()
   const tr = useTr()
   const [busqueda, setBusqueda] = useState('')
+  const spotifyFase = useStore((s) => s.spotify?.fase)
+  const spotifyActivo = spotifyFase === 'buscando' || spotifyFase === 'descargando' || spotifyFase === 'listo'
   const listoMotor = !!motor && motor.motorListo && motor.faltan.length === 0
+  const vacia = listoMotor && proyectos.length === 0 && !spotifyActivo && !actualizacion?.hay
   const enCurso = proyectos.filter((p) => p.estado === 'analizando' || p.estado === 'en_cola').sort((a, b) => (a.estado === b.estado ? 0 : a.estado === 'analizando' ? -1 : 1))
   const resto = proyectos.filter((p) => p.estado !== 'analizando' && p.estado !== 'en_cola')
   const q = busqueda.trim().toLowerCase()
@@ -458,7 +577,7 @@ export function Biblioteca(): JSX.Element {
     <div className="flex h-full flex-col">
       <Cabecera />
       <main className="flex-1 overflow-y-auto px-8 pb-10">
-        <div className="mx-auto max-w-[860px]">
+        <div className={`mx-auto max-w-[860px] ${vacia ? 'flex min-h-full flex-col justify-center pb-14' : 'pt-2'}`}>
           {actualizacion?.hay && (
             <div className="mb-6 rounded-2xl bg-accent-soft px-5 py-3 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -499,16 +618,25 @@ export function Biblioteca(): JSX.Element {
               )}
             </div>
           )}
+          {!motor ? null : listoMotor ? (
+            <>
+              <Soltar tam={enCurso.length > 0 || spotifyActivo ? 'compacto' : resto.length === 0 ? 'grande' : 'normal'} />
+              <div className="mt-6">
+                <TarjetaDescarga />
+              </div>
+            </>
+          ) : (
+            <Instalador />
+          )}
           {enCurso.length > 0 && (
-            <div className="mb-8 grid gap-4">
+            <div className="mb-2 grid gap-4">
               {enCurso.map((p, k) => (
                 <Analizando key={p.id} p={p} posicion={Math.max(0, k)} />
               ))}
             </div>
           )}
-          {!motor ? null : listoMotor ? <Soltar compacto={enCurso.length > 0} /> : <Instalador />}
           {resto.length > 0 && (
-            <section className="mt-12">
+            <section className="mt-10">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-4">
                 <h2 className="display text-[18px] font-semibold">{tr('Tus canciones', 'Your tracks')}</h2>
                 <div className="flex items-center gap-2">
@@ -523,7 +651,7 @@ export function Biblioteca(): JSX.Element {
                 </div>
               </div>
               {filtrados.length > 0 ? (
-                <ul>{filtrados.map((p) => <Fila key={p.id} p={p} />)}</ul>
+                <ul>{filtrados.map((p, k) => <Fila key={p.id} p={p} orden={k} />)}</ul>
               ) : (
                 <p className="px-4 py-6 text-[13px] text-faint">{tr(`No hay canciones que coincidan con «${busqueda}».`, `No tracks matching "${busqueda}".`)}</p>
               )}

@@ -164,6 +164,39 @@ def normalizar_edicion(ed):
         it["progresiva"]["primera"] = "drums"
     ed["cortes"] = limpiar_rangos(ed.get("cortes"))
     ed["cortes_salida"] = limpiar_rangos(ed.get("cortes_salida"))
+    resolver_conflictos(ed)
+    return ed
+
+
+def _solo_uno(grupo, claves):
+    """Deja activo solo el primer efecto encendido de `claves` (actúan sobre los mismos últimos tiempos)."""
+    visto = False
+    for k in claves:
+        if k in grupo and grupo[k].get("on"):
+            if visto:
+                grupo[k]["on"] = False
+            visto = True
+
+
+def resolver_conflictos(ed):
+    """Apaga combinaciones que se contradicen (la interfaz ya las bloquea; esto cubre presets y ediciones antiguas)."""
+    it, fx = ed["intro"], ed.get("fx") or {}
+    capas = it.get("capas") or {}
+    if capas.get("on") and not any(capas.get(k, {}).get("on") for k in ("bateria", "bajo", "melodia", "voz")):
+        capas["on"] = False  # mezcla por capas sin ninguna capa = intro muda
+    fi, ft, fs = fx.get("intro"), fx.get("transicion"), fx.get("salida")
+    if fi:
+        if it["enlace"]["tipo"] == "solapar":
+            for k in ("corte", "freno"):
+                if k in fi:
+                    fi[k]["on"] = False
+        _solo_uno(fi, ("corte", "freno", "tartamudeo"))
+        if it.get("progresiva", {}).get("on") and it["progresiva"].get("primera") == "filtro" and "filtro" in fi:
+            fi["filtro"]["on"] = False
+    if ft:
+        _solo_uno(ft, ("silencio", "freno", "tartamudeo"))
+    if fs:
+        _solo_uno(fs, ("corte_ritmico", "freno"))
     return ed
 
 
