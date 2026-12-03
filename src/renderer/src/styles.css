@@ -167,8 +167,7 @@ input[type='range']::-webkit-slider-thumb {
 @keyframes extender {
   0% {
     opacity: 0;
-    transform: scale(0.9, 0.6);
-    clip-path: inset(30% 8% 30% 8% round 28px);
+    transform: translateY(18px) scale(0.94, 0.8);
   }
   60% {
     opacity: 1;
@@ -176,11 +175,10 @@ input[type='range']::-webkit-slider-thumb {
   100% {
     opacity: 1;
     transform: none;
-    clip-path: inset(0 0 0 0 round 28px);
   }
 }
 .extender {
-  animation: extender 0.75s cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
+  animation: extender 0.75s cubic-bezier(0.2, 0.9, 0.25, 1.05) backwards;
 }
 @keyframes aparecer {
   from {
@@ -193,7 +191,7 @@ input[type='range']::-webkit-slider-thumb {
   }
 }
 .aparecer {
-  animation: aparecer 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: aparecer 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 @keyframes rebote {
   0% {
@@ -218,17 +216,15 @@ input[type='range']::-webkit-slider-thumb {
 @keyframes portada-in {
   from {
     opacity: 0;
-    transform: scale(0.6) rotate(-8deg);
-    filter: blur(8px);
+    transform: scale(0.7) rotate(-6deg);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 .portada-in {
-  animation: portada-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation: portada-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
 }
 @keyframes eq {
   0%,
@@ -342,6 +338,9 @@ input[type='range']::-webkit-slider-thumb {
   min-height: 0;
   overflow: hidden;
 }
+.plegable:not(.libre) > * {
+  contain: layout paint;
+}
 /* «libre»: abierto no recorta (menús desplegables dentro); solo recorta al plegarse */
 .plegable.libre:not([data-cerrado='true']) > * {
   overflow: visible;
@@ -451,4 +450,121 @@ html[data-trans='editor-out']::view-transition-new(root) {
   ::view-transition-new(root) {
     animation: none;
   }
+}
+
+
+/* --- entrada del editor: cada bloque llega escalonado (--i = orden) --- */
+@keyframes entra {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.entra {
+  animation: entra 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms + 40ms);
+}
+@keyframes panel-entra {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes panel-sale {
+  to {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+.panel-entra {
+  animation: panel-entra 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: 0.12s;
+}
+.panel-sale {
+  animation: panel-sale 0.22s ease-in both;
+  pointer-events: none;
+}
+/* esqueleto de carga */
+@keyframes brillo-esqueleto {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.esqueleto {
+  background: linear-gradient(100deg, var(--sunken) 30%, color-mix(in srgb, var(--surface) 70%, var(--sunken)) 50%, var(--sunken) 70%);
+  background-size: 200% 100%;
+  animation: brillo-esqueleto 1.6s linear infinite;
+}
+/* secciones del panel: cuerpo que se abre/cierra */
+@keyframes seccion-entra {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.seccion-cuerpo {
+  animation: seccion-entra 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+/* las secciones del panel de ajustes llegan escalonadas */
+.panel-lista > section {
+  animation: entra 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.panel-lista > section:nth-child(1) {
+  animation-delay: 0.1s;
+}
+.panel-lista > section:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.panel-lista > section:nth-child(3) {
+  animation-delay: 0.22s;
+}
+.panel-lista > section:nth-child(4) {
+  animation-delay: 0.28s;
+}
+.panel-lista > section:nth-child(5) {
+  animation-delay: 0.34s;
+}
+.panel-lista > section:nth-child(6) {
+  animation-delay: 0.4s;
+}
+.panel-lista > section:nth-child(7) {
+  animation-delay: 0.46s;
+}
+.panel-lista > section:nth-child(8) {
+  animation-delay: 0.52s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .entra,
+  .panel-entra,
+  .panel-sale,
+  .esqueleto,
+  .seccion-cuerpo,
+  .panel-lista > section {
+    animation: none;
+  }
+}
+
+/* la portada «vuela» de la fila de la biblioteca a la cabecera del editor (y vuelve) */
+::view-transition-group(portada-activa) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.3, 0.8, 0.2, 1);
+  z-index: 3;
+}
+::view-transition-old(portada-activa),
+::view-transition-new(portada-activa) {
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+  animation-duration: 0.5s;
 }

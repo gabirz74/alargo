@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { nativeImage } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
@@ -15,6 +16,7 @@ export type Proyecto = {
   duracion_s?: number
   bpm?: number
   portada?: boolean
+  color?: string
   estado: 'en_cola' | 'analizando' | 'listo' | 'error'
   error?: string
   progreso?: number
@@ -54,12 +56,14 @@ export function listar(): Proyecto[] {
   for (const id of readdirSync(raiz)) {
     const vivo = enMemoria.get(id)
     if (vivo) {
+      if (vivo.portada && !vivo.color) vivo.color = colorPortada(id)
       out.push(vivo)
       continue
     }
     const m = leerMeta(id)
     if (!m) continue
     if (!m.portada && existsSync(join(dirProyecto(id), 'pistas', 'portada.jpg'))) m.portada = true
+    if (m.portada && !m.color) m.color = colorPortada(id)
     if (m.estado === 'en_cola' || m.estado === 'analizando') {
       m.estado = 'error'
       m.error = 'El análisis se interrumpió al cerrar la app'
@@ -77,6 +81,44 @@ function nuevoId(): string {
 
 const EXT = new Set(['.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aif', '.aiff', '.wma', '.mp4', '.mov', '.mkv', '.webm'])
 export const esAudio = (f: string): boolean => EXT.has(extname(f).toLowerCase())
+
+/** Guarda `portada-min.jpg` (320 px) junto a la portada: la interfaz la usa para ir más ligera. */
+function crearMiniatura(portada: string): void {
+  try {
+    const mini = join(dirname(portada), 'portada-min.jpg')
+    if (existsSync(mini)) return
+    const img = nativeImage.createFromPath(portada)
+    if (img.isEmpty()) return
+    const { width } = img.getSize()
+    writeFileSync(mini, (width > 320 ? img.resize({ width: 320, quality: 'better' }) : img).toJPEG(82))
+  } catch {
+    /* la miniatura es opcional: si falta se usa la portada original */
+  }
+}
+
+const colores = new Map<string, string>()
+/** Color medio (algo avivado) de la portada, para teñir tarjetas sin usar filtros de desenfoque en la interfaz. */
+export function colorPortada(id: string): string | undefined {
+  const c = colores.get(id)
+  if (c) return c
+  for (const f of ['portada-min.jpg', 'portada.jpg']) {
+    try {
+      const ruta = join(dirProyecto(id), 'pistas', f)
+      if (!existsSync(ruta)) continue
+      const img = nativeImage.createFromPath(ruta)
+      if (img.isEmpty()) continue
+      const px = img.resize({ width: 1, height: 1, quality: 'good' }).toBitmap() // BGRA
+      const media = (px[0] + px[1] + px[2]) / 3
+      const viva = (v: number): number => Math.round(Math.max(0, Math.min(255, media + (v - media) * 1.3)))
+      const col = `rgb(${viva(px[2])} ${viva(px[1])} ${viva(px[0])})`
+      colores.set(id, col)
+      return col
+    } catch {
+      /* sin color: la interfaz usa el de la marca */
+    }
+  }
+  return undefined
+}
 
 /** Saca la portada incrustada nada más añadir la canción, para que se vea también mientras espera en la cola. */
 function extraerPortadaTemprana(id: string, ruta: string): void {
@@ -105,9 +147,11 @@ function extraerPortadaTemprana(id: string, ruta: string): void {
       }
       if (!existsSync(destino)) renameSync(tmp, destino)
       else rmSync(tmp, { force: true })
+      crearMiniatura(destino)
       const vivo = enMemoria.get(id)
       if (vivo && !vivo.portada) {
         vivo.portada = true
+        vivo.color = colorPortada(id)
         avisar({ ...vivo })
       }
     } catch {
@@ -155,12 +199,14 @@ export function crearDesdeTemporal(
     const dirPistas = join(dir, 'pistas')
     mkdirSync(dirPistas, { recursive: true })
     writeFileSync(join(dirPistas, 'portada.jpg'), extras.portada)
+    crearMiniatura(join(dirPistas, 'portada.jpg'))
   }
   const p: Proyecto = {
     id,
     titulo,
     artista,
     portada: !!(extras?.portada && extras.portada.length > 0),
+    color: extras?.portada && extras.portada.length > 0 ? colorPortada(id) : undefined,
     archivo: fuente,
     creado: new Date().toISOString(),
     calidad,
@@ -209,6 +255,7 @@ async function siguiente(): Promise<void> {
         p.progreso = pr.fraction
         p.etapa = pr.stage
         if (!p.portada && (pr.message === 'portada' || existsSync(join(dirProyecto(id), 'pistas', 'portada.jpg')))) p.portada = true
+        if (p.portada && !p.color) p.color = colorPortada(id)
         avisar(p)
       }
     )

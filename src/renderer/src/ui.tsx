@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTr } from './i18n'
 import { fmtMs, leerTiempo } from './util'
 
@@ -154,25 +154,85 @@ export function Deslizador({ etiqueta, valor, min, max, paso = 1, unidad, onChan
   )
 }
 
-export function Seccion({ titulo, resumen, children, abierta = false, derecha, descripcion }: { titulo: string; resumen?: string; children: ReactNode; abierta?: boolean; derecha?: ReactNode; descripcion?: string }): JSX.Element {
-  const [open, setOpen] = useState(abierta)
+// Solo una sección del panel abierta a la vez (como un acordeón): evita un panel interminable.
+let seccionAbierta: string | null = null
+const oyentesSeccion = new Set<() => void>()
+export function abrirSeccion(id: string | null): void {
+  if (seccionAbierta === id) return
+  seccionAbierta = id
+  oyentesSeccion.forEach((f) => f())
+}
+const suscribirSeccion = (f: () => void): (() => void) => {
+  oyentesSeccion.add(f)
+  return () => oyentesSeccion.delete(f)
+}
+
+const TONOS = { intro: 'var(--graphite)', cancion: 'var(--faint)', acapela: 'var(--accent)', outro: 'var(--ok)', fx: 'var(--kick)', corte: 'var(--danger)', exportar: 'var(--ink)' } as const
+export type Tono = keyof typeof TONOS
+
+export function Seccion({ id, tono = 'cancion', titulo, resumen, children, derecha, descripcion }: { id: string; tono?: Tono; titulo: string; resumen?: string; children: ReactNode; derecha?: ReactNode; descripcion?: string }): JSX.Element {
+  const open = useSyncExternalStore(suscribirSeccion, () => seccionAbierta === id)
+  const [montada, setMontada] = useState(open) // el cuerpo se queda montado mientras se pliega
+  const [libre, setLibre] = useState(false) // al terminar de abrirse deja de recortar (menús desplegables)
+  useEffect(() => {
+    if (open) {
+      setMontada(true)
+      const t = window.setTimeout(() => setLibre(true), 560)
+      return () => window.clearTimeout(t)
+    }
+    setLibre(false)
+    const t = window.setTimeout(() => setMontada(false), 580)
+    return () => window.clearTimeout(t)
+  }, [open])
   return (
-    <section className="border-b border-line last:border-0">
+    <section className={`rounded-2xl px-3 transition-colors duration-300 ${open ? 'bg-sunken/45' : 'hover:bg-sunken/30'}`}>
       <div className="flex items-center gap-2 py-3">
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="no-drag flex min-w-0 flex-1 items-center gap-2 text-left">
-          <Icono n="derecha" size={14} className={`shrink-0 text-faint transition-transform ${open ? 'rotate-90' : ''}`} />
+        <button type="button" onClick={() => abrirSeccion(open ? null : id)} aria-expanded={open} className="no-drag flex min-w-0 flex-1 items-center gap-2.5 text-left">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full transition-transform duration-300" style={{ background: TONOS[tono], transform: open ? 'scale(1.25)' : 'none' }} />
           <span className="display text-[15px] font-semibold">{titulo}</span>
-          {resumen && !open && <span className="truncate text-[12px] text-faint">{resumen}</span>}
+          {resumen && <span className={`truncate text-[12px] text-faint transition-opacity duration-300 ${open ? 'opacity-0' : 'opacity-100'}`}>{resumen}</span>}
         </button>
         {derecha}
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => abrirSeccion(open ? null : id)} className="no-drag grid h-6 w-6 shrink-0 place-items-center rounded-md text-faint">
+          <Icono n="derecha" size={14} className={`transition-transform duration-300 ${open ? 'rotate-90' : ''}`} />
+        </button>
       </div>
-      {open && (
-        <div className="pb-4 pl-[22px]">
-          {descripcion && <p className="mb-3 text-[12px] leading-snug text-soft">{descripcion}</p>}
-          {children}
+      <div className={`plegable ${libre ? 'libre' : ''}`} data-cerrado={!open}>
+        <div>
+          {montada && (
+            <div className="seccion-cuerpo pb-4 pl-[21px]">
+              {descripcion && <p className="mb-3 text-[12px] leading-snug text-soft">{descripcion}</p>}
+              {children}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </section>
+  )
+}
+
+/** Portada del proyecto: usa la miniatura (ligera) y cae a la original si aún no existe. `vt` la marca para la transición compartida. */
+export function Portada({ p, tam, animar, vt }: { p: { id: string; portada?: boolean }; tam: number; animar?: boolean; vt?: boolean }): JSX.Element {
+  const [fase, setFase] = useState<'mini' | 'original' | 'error'>('mini')
+  const radio = tam >= 64 ? 'rounded-2xl' : 'rounded-xl'
+  const estilo = { width: tam, height: tam, viewTransitionName: vt ? 'portada-activa' : undefined } as React.CSSProperties
+  if (p.portada && fase !== 'error') {
+    return (
+      <img
+        src={`media://p/${p.id}/pistas/${fase === 'mini' ? 'portada-min' : 'portada'}.jpg`}
+        alt=""
+        decoding="async"
+        onError={() => setFase(fase === 'mini' ? 'original' : 'error')}
+        className={`${radio} shrink-0 object-cover shadow-md ${animar ? 'portada-in' : ''}`}
+        style={estilo}
+        draggable={false}
+      />
+    )
+  }
+  return (
+    <div className={`${radio} grid shrink-0 place-items-center bg-sunken text-faint`} style={estilo}>
+      <Icono n="nota" size={Math.round(tam * 0.4)} />
+    </div>
   )
 }
 

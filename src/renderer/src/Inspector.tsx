@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useIdioma, useTr } from './i18n'
 import { useStore } from './store'
 import type { Fuente } from './types'
-import { Ajuste, Btn, CampoTiempo, Chip, Deslizador, Fila, Interruptor, Segmentado, Seccion } from './ui'
+import { abrirSeccion, Ajuste, Btn, CampoTiempo, Chip, Deslizador, Fila, Interruptor, Segmentado, Seccion } from './ui'
 import type { Capa, Efectos } from './types'
 import { aBruto, barK, barNumber, barTime, esQuickHitter, fmt, rangoQuickHitter, T4 } from './util'
 
@@ -170,6 +170,10 @@ export function Inspector(): JSX.Element | null {
   const [guardandoFx, setGuardandoFx] = useState(false)
   const [nombreFx, setNombreFx] = useState('')
   const [packVar, setPackVar] = useState<('extended' | 'quick_hitter' | 'instrumental' | 'acapela')[]>(['extended', 'quick_hitter', 'acapela'])
+  const idAbierto = ab?.id
+  useEffect(() => {
+    abrirSeccion('intro') // al abrir una canción empieza con la Intro desplegada
+  }, [idAbierto])
   if (!ab) return null
   const { edicion: e, analisis: an } = ab
   const T = an.grid.T
@@ -230,9 +234,9 @@ export function Inspector(): JSX.Element | null {
   const capasActivas = (['bateria', 'bajo', 'melodia', 'voz'] as const).filter((k) => it.capas[k].on).length
 
   return (
-    <div>
+    <div className="panel-lista">
       {/* ——— INTRO ——— */}
-      <Seccion titulo="Intro" descripcion={tr('Un tramo instrumental con ritmo antes de que entre la canción, para poder mezclarla. El bloque gris de la pista de arriba es el trozo que se usa.', 'Beat-matched instrumental intro before vocals drop. The gray block above is the sampled bar range.')} resumen={it.enabled ? `${it.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta="Intro" valor={it.enabled} onChange={(v) => cambiar((x) => void (x.intro.enabled = v))} />}>
+      <Seccion id="intro" tono="intro" titulo="Intro" descripcion={tr('Un tramo instrumental con ritmo antes de que entre la canción, para poder mezclarla. El bloque gris de la pista de arriba es el trozo que se usa.', 'Beat-matched instrumental intro before vocals drop. The gray block above is the sampled bar range.')} resumen={it.enabled ? `${it.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta="Intro" valor={it.enabled} onChange={(v) => cambiar((x) => void (x.intro.enabled = v))} />}>
         {it.enabled && (
           <>
             <Acciones onEscuchar={() => escuchar('intro')} onRestablecer={() => restablecerSeccion('intro')} />
@@ -350,7 +354,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— EFECTOS DE ENTRADA ——— */}
-      <Seccion titulo={tr('Efectos de entrada', 'Intro DJ FX')} descripcion={tr('Efectos de DJ para que la intro sea más épica. Elige un estilo y ajusta lo que quieras.', 'Club transitions & risers for the intro. Pick a preset or customize below.')} resumen={{ ninguno: tr('Sin efectos', 'None'), personalizado: tr('Personalizados', 'Custom'), suave: tr('Suave', 'Soft'), intenso: tr('Intenso', 'Club'), epico: tr('Épico', 'Epic') }[e.fx.preset] ?? e.fx.preset}>
+      <Seccion id="fx-entrada" tono="fx" titulo={tr('Efectos de entrada', 'Intro DJ FX')} descripcion={tr('Efectos de DJ para que la intro sea más épica. Elige un estilo y ajusta lo que quieras.', 'Club transitions & risers for the intro. Pick a preset or customize below.')} resumen={{ ninguno: tr('Sin efectos', 'None'), personalizado: tr('Personalizados', 'Custom'), suave: tr('Suave', 'Soft'), intenso: tr('Intenso', 'Club'), epico: tr('Épico', 'Epic') }[e.fx.preset] ?? e.fx.preset}>
         <div className="mb-3 flex flex-wrap gap-2">
           <Btn tam="sm" icono="play" onClick={() => escuchar('intro')} titulo="Escucha la entrada (I)">Escuchar la entrada</Btn>
           <Btn tam="sm" variante="fantasma" icono="repetir" onClick={() => restablecerSeccion('efectos')} titulo="Vuelve al estilo que propuso la IA">Restablecer</Btn>
@@ -440,7 +444,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— ENTRADA DE LA CANCIÓN ——— */}
-      <Seccion titulo={tr('Entrada de la canción', 'Track drop point')} descripcion={tr('Dónde empieza a sonar la canción real después de la intro.', 'Where the full original track kicks in after the intro.')} resumen={fmt(e.song.start_s, true)}>
+      <Seccion id="entrada" tono="cancion" titulo={tr('Entrada de la canción', 'Track drop point')} descripcion={tr('Dónde empieza a sonar la canción real después de la intro.', 'Where the full original track kicks in after the intro.')} resumen={fmt(e.song.start_s, true)}>
         <Acciones onEscuchar={() => escuchar('intro')} onRestablecer={() => restablecerSeccion('voz')} />
         <div>
           <div className="text-[13px] font-medium">Dónde entra</div>
@@ -463,7 +467,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— ACAPELA FINAL ——— */}
-      <Seccion titulo={tr('Acapela final', 'Final acapella')} descripcion={tr('El final de tu extended: solo la voz de un estribillo, sin instrumental. El bloque azul de la pista de arriba es el trozo que se usa.', 'Isolated chorus vocal ending for live mixing. The blue block above selects the bar range.')} resumen={ac.enabled ? `${ac.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta={tr('Acapela final', 'Final acapella')} valor={ac.enabled} onChange={(v) => cambiar((x) => {
+      <Seccion id="acapela" tono="acapela" titulo={tr('Acapela final', 'Final acapella')} descripcion={tr('El final de tu extended: solo la voz de un estribillo, sin instrumental. El bloque azul de la pista de arriba es el trozo que se usa.', 'Isolated chorus vocal ending for live mixing. The blue block above selects the bar range.')} resumen={ac.enabled ? `${ac.bars} ${tr('compases', 'bars')}` : tr('Apagada', 'Off')} derecha={<Interruptor etiqueta={tr('Acapela final', 'Final acapella')} valor={ac.enabled} onChange={(v) => cambiar((x) => {
         x.acapela.enabled = v
         if (v && x.acapela.start_s === null) x.acapela.start_s = ab.sugerencia.acapela.start_s ?? an.alternativas.acapela[0]?.start_s ?? null
       })} />}>
@@ -535,7 +539,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— EFECTOS DE SALIDA ——— */}
-      <Seccion titulo={tr('Efectos de salida', 'Outro / Tail FX')} descripcion={tr('Para el final de tu extended. Necesitan la acapela final activada.', 'Effects on the ending acapella tail (require Final Acapella active).')} resumen={[e.fx.salida.eco.on, e.fx.salida.reverb.on, e.fx.salida.filtro.on, e.fx.salida.bateria.on, e.fx.salida.corte_ritmico.on, e.fx.salida.freno.on, e.fx.salida.impacto_final.on].filter(Boolean).length + tr(' activos', ' active')}>
+      <Seccion id="fx-salida" tono="fx" titulo={tr('Efectos de salida', 'Outro / Tail FX')} descripcion={tr('Para el final de tu extended. Necesitan la acapela final activada.', 'Effects on the ending acapella tail (require Final Acapella active).')} resumen={[e.fx.salida.eco.on, e.fx.salida.reverb.on, e.fx.salida.filtro.on, e.fx.salida.bateria.on, e.fx.salida.corte_ritmico.on, e.fx.salida.freno.on, e.fx.salida.impacto_final.on].filter(Boolean).length + tr(' activos', ' active')}>
         <div className="mb-2 flex gap-2">
           <Btn tam="sm" icono="play" onClick={() => escuchar('fin')} titulo="Escucha el final (F)">Escuchar el final</Btn>
         </div>
@@ -556,7 +560,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— OUTRO INSTRUMENTAL ——— */}
-      <Seccion titulo={tr('Outro instrumental', 'Instrumental outro')} descripcion={tr('Compases limpios de ritmo al final (solo o después de la acapela) para cuadrar la mezcla siguiente en directo.', 'Clean beat bars at the very end (standalone or after acapella) for smooth live mixing.')} resumen={ou.enabled ? `${ou.bars} ${tr('compases', 'bars')}` : tr('Apagado', 'Off')} derecha={<Interruptor etiqueta={tr('Outro instrumental', 'Instrumental outro')} valor={ou.enabled} onChange={(v) => cambiar((x) => void (x.outro.enabled = v))} />}>
+      <Seccion id="outro" tono="outro" titulo={tr('Outro instrumental', 'Instrumental outro')} descripcion={tr('Compases limpios de ritmo al final (solo o después de la acapela) para cuadrar la mezcla siguiente en directo.', 'Clean beat bars at the very end (standalone or after acapella) for smooth live mixing.')} resumen={ou.enabled ? `${ou.bars} ${tr('compases', 'bars')}` : tr('Apagado', 'Off')} derecha={<Interruptor etiqueta={tr('Outro instrumental', 'Instrumental outro')} valor={ou.enabled} onChange={(v) => cambiar((x) => void (x.outro.enabled = v))} />}>
         {ou.enabled ? (
           <>
             <Acciones onEscuchar={() => escuchar('outro')} onRestablecer={() => restablecerSeccion('outro')} />
@@ -601,7 +605,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— CORTAR PARTES ——— */}
-      <Seccion titulo={tr('Cortar partes', 'Quick Hitter & Cuts')} resumen={resumenCortes} descripcion={tr('Acorta el tema en un clic o quita trozos de tu extended ya montado.', '1-click Quick Hitter or remove unwanted sections on the final timeline.')}>
+      <Seccion id="cortes" tono="corte" titulo={tr('Cortar partes', 'Quick Hitter & Cuts')} resumen={resumenCortes} descripcion={tr('Acorta el tema en un clic o quita trozos de tu extended ya montado.', '1-click Quick Hitter or remove unwanted sections on the final timeline.')}>
         <div className="mb-3 rounded-2xl bg-sunken p-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -671,7 +675,7 @@ export function Inspector(): JSX.Element | null {
       </Seccion>
 
       {/* ——— EXPORTACIÓN ——— */}
-      <Seccion titulo={tr('Exportación', 'Export')} descripcion={tr('Cómo se guarda el archivo final.', 'Output format, artwork & DJ pack export.')} resumen={`${(ajustes?.formato ?? 'mp3').toUpperCase()}`}>
+      <Seccion id="exportar" tono="exportar" titulo={tr('Exportación', 'Export')} descripcion={tr('Cómo se guarda el archivo final.', 'Output format, artwork & DJ pack export.')} resumen={`${(ajustes?.formato ?? 'mp3').toUpperCase()}`}>
         <Fila etiqueta="Formato">
           <Segmentado valor={ajustes?.formato ?? 'mp3'} opciones={[{ v: 'mp3', t: 'MP3' }, { v: 'wav', t: 'WAV' }, { v: 'flac', t: 'FLAC' }]} onChange={(v) => void guardarAjustes({ formato: v })} />
         </Fila>

@@ -91,6 +91,8 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
     ruta_portada = project.ruta(proj, "pistas", "portada.jpg")
     os.makedirs(os.path.dirname(ruta_portada), exist_ok=True)
     tiene_portada = os.path.exists(ruta_portada) or portada.extraer(entrada, ruta_portada)
+    if tiene_portada and not os.path.exists(project.ruta(proj, "pistas", "portada-min.jpg")):
+        portada.miniatura(ruta_portada, project.ruta(proj, "pistas", "portada-min.jpg"))
     prog.set(0.3, "portada" if tiene_portada else None)
     wav = project.ruta(trabajo, "original.wav")
     run_ffmpeg(["-i", entrada, "-vn", "-ar", str(SR), "-ac", "2", "-c:a", "pcm_f32le", wav])

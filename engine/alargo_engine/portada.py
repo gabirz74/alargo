@@ -13,6 +13,15 @@ def extraer(entrada, destino):
     return os.path.exists(destino) and os.path.getsize(destino) > 500
 
 
+def miniatura(origen, destino, lado=320):
+    """Versión pequeña de la portada para la interfaz (decodificar 1400 px varias veces por pantalla es caro). Devuelve True si se creó."""
+    try:
+        run_ffmpeg(["-i", origen, "-vf", f"scale='min({lado},iw)':-2", "-q:v", "4", destino])
+    except Exception:  # noqa: BLE001
+        return False
+    return os.path.exists(destino) and os.path.getsize(destino) > 200
+
+
 def con_marca(origen, destino, texto="EXTENDED"):
     """Copia la portada añadiendo una franja inferior con la palabra EXTENDED."""
     from PIL import Image, ImageDraw, ImageFont

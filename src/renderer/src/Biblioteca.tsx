@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useIdioma, useTr } from './i18n'
 import { useStore } from './store'
 import type { Proyecto } from './types'
-import { Barra, Btn, BtnIcono, Icono, Segmentado } from './ui'
+import { Barra, Btn, BtnIcono, Icono, Portada, Segmentado } from './ui'
 import { fmt } from './util'
 
 export function Cabecera({ derecha }: { derecha?: React.ReactNode }): JSX.Element {
-  const { irA, ajustes, guardarAjustes } = useStore()
+  const irA = useStore((s) => s.irA)
+  const ajustes = useStore((s) => s.ajustes)
+  const guardarAjustes = useStore((s) => s.guardarAjustes)
   const idioma = useIdioma()
   const tr = useTr()
   const mac = useStore((s) => s.info?.plataforma === 'darwin')
@@ -32,7 +34,11 @@ export function Cabecera({ derecha }: { derecha?: React.ReactNode }): JSX.Elemen
 }
 
 function Instalador(): JSX.Element {
-  const { motor, instalacion, instalar, ajustes, info } = useStore()
+  const motor = useStore((s) => s.motor)
+  const instalacion = useStore((s) => s.instalacion)
+  const instalar = useStore((s) => s.instalar)
+  const ajustes = useStore((s) => s.ajustes)
+  const info = useStore((s) => s.info)
   const tr = useTr()
   const hw = info?.hardware
   const [calidad, setCalidad] = useState<'alta' | 'rapida'>(ajustes?.calidad ?? hw?.calidadRecomendada ?? 'alta')
@@ -193,7 +199,9 @@ function useConSalida<T>(items: T[], clave: (x: T) => string, ms = 360): { x: T;
 }
 
 function Soltar({ tam: tamPedido, latido }: { tam: TamSoltar; latido: number }): JSX.Element {
-  const { elegirArchivos, ajustes, irA } = useStore()
+  const elegirArchivos = useStore((s) => s.elegirArchivos)
+  const ajustes = useStore((s) => s.ajustes)
+  const irA = useStore((s) => s.irA)
   const tr = useTr()
   const [rebote, setRebote] = useState(false)
   const [entrando, setEntrando] = useState(true) // animación de despliegue (al montar y al volver a ser grande)
@@ -226,9 +234,7 @@ function Soltar({ tam: tamPedido, latido }: { tam: TamSoltar; latido: number }):
       } ${rebote ? 'rebote' : ''}`}
     >
       {grande && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[30px]">
-          <div className="absolute -top-32 left-1/2 h-72 w-[560px] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl" />
-        </div>
+        <div className="pointer-events-none absolute inset-0 rounded-[30px]" style={{ background: 'radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 100%)' }} />
       )}
       <div className="plegable" data-cerrado={compacto}>
         <div className="relative flex flex-col items-center">
@@ -461,29 +467,6 @@ function TarjetaDescarga(): JSX.Element {
   )
 }
 
-/** Portada del proyecto con animación de aparición cuando llega (o un marcador quieto mientras tanto). */
-function Portada({ p, tam, animar }: { p: Proyecto; tam: number; animar?: boolean }): JSX.Element {
-  const [error, setError] = useState(false)
-  const radio = tam >= 64 ? 'rounded-2xl' : 'rounded-xl'
-  if (p.portada && !error) {
-    return (
-      <img
-        src={`media://p/${p.id}/pistas/portada.jpg`}
-        alt=""
-        onError={() => setError(true)}
-        className={`${radio} shrink-0 object-cover shadow-md ${animar ? 'portada-in' : ''}`}
-        style={{ width: tam, height: tam }}
-        draggable={false}
-      />
-    )
-  }
-  return (
-    <div className={`${radio} grid shrink-0 place-items-center bg-sunken text-faint`} style={{ width: tam, height: tam }}>
-      <Icono n="nota" size={Math.round(tam * 0.4)} />
-    </div>
-  )
-}
-
 const PASOS_ALTA = [
   { t: 'Preparar el audio', d: 'Se convierte la canción a un formato de trabajo.' },
   { t: 'Separar el ritmo y el bajo', d: 'La IA aísla la batería y el bajo para poder hacer la intro con ritmo.' },
@@ -537,15 +520,11 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
   const restante = !enCola && frac > 0.08 && p.inicio ? (transcurrido / frac) * (1 - frac) : null
   return (
     <div className={`@container relative overflow-hidden rounded-3xl bg-surface shadow-[0_1px_0_var(--line)] transition-[padding] duration-500 ${enCola ? 'p-5' : 'p-7'}`}>
-      {p.portada && (
-        <img
-          src={`media://p/${p.id}/pistas/portada.jpg`}
-          alt=""
-          aria-hidden="true"
-          className={`pointer-events-none absolute -right-16 -top-16 h-72 w-72 scale-125 object-cover blur-3xl transition-opacity duration-700 ${enCola ? 'opacity-15' : 'opacity-30'}`}
-          draggable={false}
-        />
-      )}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ${enCola ? 'opacity-50' : 'opacity-100'}`}
+        style={{ background: `radial-gradient(120% 100% at 100% 0%, color-mix(in srgb, ${p.color ?? 'var(--accent)'} 34%, transparent), transparent 62%)` }}
+      />
       <div className="relative flex items-center justify-between gap-4">
         <Portada p={p} tam={enCola ? 64 : 96} animar />
         <div className="min-w-0 flex-1">
@@ -604,7 +583,9 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
 }
 
 function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
-  const { abrir, avisar } = useStore()
+  const vtId = useStore((s) => s.portadaVT)
+  const abrir = useStore((s) => s.abrir)
+  const avisar = useStore((s) => s.avisar)
   const tr = useTr()
   const [confirmar, setConfirmar] = useState(false)
   const [menuRe, setMenuRe] = useState(false)
@@ -620,7 +601,7 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
   return (
     <div className="aparecer group relative" style={{ animationDelay: `${Math.min(orden, 12) * 45}ms` }}>
       <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-[background-color,transform] duration-200 ${listo ? 'cursor-pointer hover:-translate-y-px hover:bg-surface' : ''}`}>
-        <Portada p={p} tam={48} />
+        <Portada p={p} tam={48} vt={vtId === p.id} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{p.titulo || tr('Sin título', 'Untitled')}</div>
           <div className="truncate text-[13px] text-soft">
@@ -682,7 +663,12 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
 }
 
 export function Biblioteca(): JSX.Element {
-  const { proyectos, motor, actualizacion, actualizando, instalarActualizacion, descartarActualizacion } = useStore()
+  const proyectos = useStore((s) => s.proyectos)
+  const motor = useStore((s) => s.motor)
+  const actualizacion = useStore((s) => s.actualizacion)
+  const actualizando = useStore((s) => s.actualizando)
+  const instalarActualizacion = useStore((s) => s.instalarActualizacion)
+  const descartarActualizacion = useStore((s) => s.descartarActualizacion)
   const tr = useTr()
   const [busqueda, setBusqueda] = useState('')
   const spotifyFase = useStore((s) => s.spotify?.fase)

@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { audio } from './audio'
 import { AVISOS_EN, useIdioma, useTr } from './i18n'
 import { Inspector } from './Inspector'
 import { ModoRapido } from './ModoRapido'
 import { Timeline } from './Timeline'
 import { useStore } from './store'
-import { Barra, Btn, BtnIcono, Icono, Interruptor, Segmentado } from './ui'
+import type { Proyecto } from './types'
+import { Barra, Btn, BtnIcono, Icono, Interruptor, Portada, Segmentado } from './ui'
 import { fmt, NOMBRE_AVISO, T4 } from './util'
 
 /** Se vuelve a pintar mientras suena (y al instante cuando algo cambia en el reproductor). */
@@ -76,7 +78,9 @@ function BotonT({ n, titulo, onClick, activo, grande }: { n: string; titulo: str
 
 function MedidorNiveles(): JSX.Element | null {
   const preview = useStore((s) => s.preview)
+  const idioma = useIdioma()
   const tr = useTr()
+  const dec = (v: number): string => (idioma === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ','))
   const [lr, setLr] = useState<[number, number]>([-60, -60])
 
   useEffect(() => {
@@ -129,7 +133,7 @@ function MedidorNiveles(): JSX.Element | null {
   const okDif = dif === null || dif === undefined || Math.abs(dif) <= 2.5
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-3 text-[12px]">
+    <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px]">
       <div className="flex items-center gap-2.5" title={tr('Medidor estéreo L / R en tiempo real', 'Real-time stereo L / R meter')}>
         <span className="text-faint">L / R</span>
         <div className="flex w-[140px] flex-col gap-1">
@@ -147,20 +151,29 @@ function MedidorNiveles(): JSX.Element | null {
         <div className="num flex flex-wrap items-center gap-x-4 gap-y-1 text-soft">
           {niv.lufs_cancion !== null && (
             <span>
-              {tr('Canción', 'Track')}: <b>{niv.lufs_cancion.toFixed(1).replace('.', ',')} LUFS</b>
+              {tr('Canción', 'Track')}: <b>{dec(niv.lufs_cancion)} LUFS</b>
             </span>
           )}
           {dif !== null && dif !== undefined && (
             <span className={okDif ? 'text-ok' : 'font-medium text-danger'}>
-              {tr('Intro vs. canción', 'Intro vs. track')}: {dif > 0 ? '+' : ''}{dif.toFixed(1).replace('.', ',')} dB
+              {tr('Intro vs. canción', 'Intro vs. track')}: {dif > 0 ? '+' : ''}{dec(dif)} dB
               {!okDif && (dif > 0 ? tr(' (intro alta)', ' (loud intro)') : tr(' (intro floja)', ' (quiet intro)'))}
             </span>
           )}
           <span className={niv.pico_db >= -0.2 ? 'text-danger' : 'text-faint'}>
-            {tr('Pico', 'Peak')}: {niv.pico_db.toFixed(1).replace('.', ',')} dBFS
+            {tr('Pico', 'Peak')}: {dec(niv.pico_db)} dBFS
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+function GrupoT({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[12px] text-faint">{etiqueta}</span>
+      {children}
     </div>
   )
 }
@@ -182,7 +195,7 @@ function Transporte(): JSX.Element {
   }, [])
 
   return (
-    <div className="rounded-2xl bg-surface px-4 py-3">
+    <div className="rounded-2xl bg-surface px-4 py-3 shadow-[0_-12px_32px_-20px_rgb(0_0_0/0.35),0_1px_0_var(--line)]">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         <BotonT n="inicio" titulo={tr('Ir al principio (Inicio)', 'Go to start (Home)')} onClick={() => audio.alInicio()} />
         <BotonT n="atras5" titulo={tr('Retroceder 5 segundos (←)', 'Back 5 seconds (←)')} onClick={() => audio.saltar(-5)} />
@@ -196,32 +209,27 @@ function Transporte(): JSX.Element {
         <input type="range" aria-label={tr('Volumen', 'Volume')} style={{ width: 74, ['--p' as string]: `${(audio.silencio ? 0 : audio.volumen) * 100}%` }} min={0} max={1} step={0.01} value={audio.silencio ? 0 : audio.volumen} onChange={(e) => { audio.poner(parseFloat(e.target.value)); useStore.setState({}) }} />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-line pt-3">
-        <div>
-          <div className="mb-1 text-[12px] text-faint">{tr('Qué escuchas', 'Monitoring')}</div>
-          <Segmentado valor={modo} opciones={[{ v: 'resultado', t: tr('Tu extended', 'Your extended'), titulo: tr('Atajo: 1', 'Shortcut: 1') }, { v: 'original', t: tr('Canción original', 'Original track'), titulo: tr('Atajo: 2', 'Shortcut: 2') }]} onChange={(v) => { audio.usar(v); useStore.setState({}) }} />
-        </div>
-        <div>
-          <div className="mb-1 text-[12px] text-faint">{tr('Repetir', 'Loop')}</div>
-          <div className="flex gap-2">
-            <button type="button" aria-pressed={audio.bucleTodo} title={tr('Cuando llega al final vuelve a empezar (L)', 'Repeat full track (L)')} onClick={() => { audio.alternarBucleTodo(); useStore.setState({}) }} className={`no-drag h-8 rounded-xl px-3 text-[13px] transition ${audio.bucleTodo ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken text-soft hover:text-ink'}`}>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-2.5">
+        <GrupoT etiqueta={tr('Escuchas', 'Monitoring')}>
+          <Segmentado valor={modo} opciones={[{ v: 'resultado', t: tr('Tu extended', 'Your extended'), titulo: tr('Atajo: 1', 'Shortcut: 1') }, { v: 'original', t: tr('Original', 'Original'), titulo: tr('Atajo: 2', 'Shortcut: 2') }]} onChange={(v) => { audio.usar(v); useStore.setState({}) }} />
+        </GrupoT>
+        <GrupoT etiqueta={tr('Repetir', 'Loop')}>
+          <div className="flex gap-1.5">
+            <button type="button" aria-pressed={audio.bucleTodo} title={tr('Cuando llega al final vuelve a empezar (L)', 'Repeat full track (L)')} onClick={() => { audio.alternarBucleTodo(); useStore.setState({}) }} className={`no-drag h-8 rounded-xl px-3 text-[13px] transition-colors ${audio.bucleTodo ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken text-soft hover:text-ink'}`}>
               {tr('Toda la pista', 'Full track')}
             </button>
-            <button type="button" aria-pressed={audio.bucleTramo} title={tr('Al oír una unión (los botones ⟷ de arriba), la repite una y otra vez (R)', 'Repeat cue transition (R)')} onClick={() => { audio.alternarBucleTramo(); useStore.setState({}) }} className={`no-drag h-8 rounded-xl px-3 text-[13px] transition ${audio.bucleTramo ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken text-soft hover:text-ink'}`}>
+            <button type="button" aria-pressed={audio.bucleTramo} title={tr('Al oír una unión (los botones ⟷ de la estructura), la repite una y otra vez (R)', 'Repeat cue transition (R)')} onClick={() => { audio.alternarBucleTramo(); useStore.setState({}) }} className={`no-drag h-8 rounded-xl px-3 text-[13px] transition-colors ${audio.bucleTramo ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken text-soft hover:text-ink'}`}>
               {tr('Las uniones', 'Transitions')}
             </button>
           </div>
-        </div>
-        <div className="min-w-[220px] flex-1">
-          <div className="mb-1 flex items-center justify-end gap-3 text-[13px] text-soft">
-            <span>{tr('Oír el efecto al cambiar algo', 'Auto-audition edits')}</span>
-            <Interruptor etiqueta={tr('Oír el efecto al cambiar algo', 'Auto-audition edits')} valor={auto} onChange={setAuto} />
-            <BtnIcono n="teclado" titulo={tr('Atajos de teclado (?)', 'Keyboard shortcuts (?)')} onClick={() => setMostrarAtajos(true)} />
-          </div>
-        </div>
+        </GrupoT>
+        <GrupoT etiqueta={tr('Oír el efecto al cambiar algo', 'Auto-audition edits')}>
+          <Interruptor etiqueta={tr('Oír el efecto al cambiar algo', 'Auto-audition edits')} valor={auto} onChange={setAuto} />
+        </GrupoT>
+        <BtnIcono n="teclado" titulo={tr('Atajos de teclado (?)', 'Keyboard shortcuts (?)')} onClick={() => setMostrarAtajos(true)} />
         {preview.renderizando && <span className="pulso text-[12px] text-faint">{tr('Actualizando…', 'Rendering…')}</span>}
+        <MedidorNiveles />
       </div>
-      <MedidorNiveles />
       {mostrarAtajos && <Atajos onCerrar={() => setMostrarAtajos(false)} />}
     </div>
   )
@@ -285,20 +293,19 @@ function Atajos({ onCerrar }: { onCerrar: () => void }): JSX.Element {
 }
 
 function Guia(): JSX.Element | null {
-  const { guiaVista, cerrarGuia } = useStore()
+  const guiaVista = useStore((s) => s.guiaVista)
+  const cerrarGuia = useStore((s) => s.cerrarGuia)
   const tr = useTr()
   if (!guiaVista) return null
   return (
-    <div className="relative rounded-2xl bg-accent-soft p-5 pr-12 text-[13px] leading-relaxed">
-      <div className="display mb-1 text-[16px] font-semibold text-accent">{tr('Cómo se usa', 'Quick guide')}</div>
-      <ul className="grid gap-1 text-ink">
-        <li>
-          <b className="font-semibold">{tr('Arriba', 'Top')}</b> {tr('está tu', 'shows the')} <b className="font-semibold">{tr('canción original', 'original track')}</b>{tr(': ahí eliges qué trozos usar.', ': pick which bars to sample.')}{' '}
-          <b className="font-semibold">{tr('Abajo', 'Bottom')}</b> {tr('está', 'shows')} <b className="font-semibold">{tr('tu extended', 'your extended mix')}</b>{tr(': el resultado, lo que se exporta.', ': the final mix ready to export.')}
-        </li>
-        <li>{tr('La rejilla muestra los tiempos (kicks): el primer tiempo de cada compás en rojo. Arrastra por la barra de arriba para moverte, acerca con Ctrl/Cmd + rueda o con + y −, y mantén Alt al arrastrar para mover sin imán.', 'The grid marks every beat, with downbeats in red. Drag the ruler to pan, zoom with Ctrl/Cmd + scroll, and hold Alt while dragging to disable snapping.')}</li>
-        <li>{tr('En el panel derecho ajusta sección por sección (Intro, Entrada, Acapela, Outro, FX…). También puedes activar el Modo Rápido arriba para editar en 3 pasos.', 'Use the right sidebar section by section (Intro, Drop, Acapella, Outro, FX…), or switch to Quick Mode at the top for 3-card editing.')}</li>
-      </ul>
+    <div className="relative grid gap-x-8 gap-y-2 rounded-2xl bg-accent-soft px-5 py-3.5 pr-12 text-[12.5px] leading-snug text-ink md:grid-cols-3">
+      <div className="display text-[15px] font-semibold text-accent md:col-span-3">{tr('Cómo se usa', 'Quick guide')}</div>
+      <p>
+        <b className="font-semibold">{tr('Arriba', 'Top')}</b> {tr('está tu canción original: ahí eliges qué trozos usar.', 'is your original track: pick which bars to sample.')}{' '}
+        <b className="font-semibold">{tr('Abajo', 'Bottom')}</b> {tr('está tu extended, lo que se exporta.', 'is your extended mix, ready to export.')}
+      </p>
+      <p>{tr('La rejilla marca cada tiempo y el primero de cada compás en rojo. Arrastra la regla para moverte, zoom con Ctrl/Cmd + rueda y Alt para mover sin imán.', 'The grid marks every beat, downbeats in red. Drag the ruler to pan, zoom with Ctrl/Cmd + scroll, hold Alt to disable snapping.')}</p>
+      <p>{tr('En el panel derecho ajustas Intro, Entrada, Acapela, Outro y efectos. También tienes el Modo Rápido arriba, para editar en 3 pasos.', 'Use the right panel for Intro, Drop, Acapella, Outro and FX, or switch to Quick Mode at the top for 3-card editing.')}</p>
       <div className="absolute right-2 top-2">
         <BtnIcono n="cerrar" titulo={tr('Entendido, ocultar', 'Got it, hide')} onClick={cerrarGuia} />
       </div>
@@ -306,6 +313,9 @@ function Guia(): JSX.Element | null {
   )
 }
 
+const TONO_PARTE = { intro: 'var(--graphite)', cancion: 'var(--faint)', acapela: 'var(--accent)', outro: 'var(--ok)' } as const
+
+/** Estructura del extended como una barra proporcional: pulsa una parte para oírla; el botón entre partes prueba la unión. */
 function Resumen(): JSX.Element | null {
   const info = useStore((s) => s.preview.info)
   const ab = useStore((s) => s.abierto)
@@ -323,54 +333,146 @@ function Resumen(): JSX.Element | null {
       u.largo += s.fin - s.ini
     } else partes.push({ tipo: s.tipo, ini: s.ini, fin: s.fin, largo: s.fin - s.ini })
   }
+  const total = partes.reduce((a, p) => a + p.largo, 0) || 1
   const nombres = { intro: 'Intro', cancion: tr('Canción', 'Track'), acapela: tr('Acapela', 'Acapella'), outro: 'Outro' } as const
-  const color = { intro: 'bg-graphite', cancion: 'bg-faint', acapela: 'bg-accent', outro: 'bg-ok' } as const
   const nCortes = info.cortes_s?.length ?? 0
   return (
-    <div>
-      <div className="flex flex-wrap items-center gap-1.5" aria-label={tr('Estructura de tu extended', 'Extended structure')}>
+    <div className="rounded-2xl bg-surface p-3.5">
+      <div className="mb-2.5 flex items-baseline justify-between gap-3">
+        <span className="display text-[14px] font-semibold">{tr('Estructura de tu extended', 'Extended structure')}</span>
+        <span className="num text-[12px] text-faint">{fmt(total)}</span>
+      </div>
+      <div className="flex items-stretch gap-1">
         {partes.map((p, i) => {
           const n = Math.round((p.largo / t4) * 10) / 10
           const previa = partes[i - 1]
           const zona = previa ? (p.tipo === 'cancion' ? 'intro' : p.tipo === 'outro' ? 'outro' : 'acapela') : null
           const titUnion = zona === 'intro' ? tr('Escuchar solo el paso de la intro a la canción (I)', 'Audition intro → drop transition (I)') : zona === 'outro' ? tr('Escuchar solo el empalme del outro (O)', 'Audition outro transition (O)') : tr('Escuchar solo el paso de la canción a la acapela (A)', 'Audition track → acapella transition (A)')
-          const ariaUnion = titUnion
           return (
-            <div key={p.tipo + i} className="flex items-center gap-1.5">
+            <Fragment key={p.tipo + i}>
               {zona && (
-                <button type="button" title={titUnion} aria-label={ariaUnion} onClick={() => escuchar(zona)} className="no-drag grid h-9 w-9 place-items-center rounded-full bg-sunken text-soft transition hover:bg-accent-soft hover:text-accent">
-                  <Icono n="union" size={16} />
+                <button type="button" title={titUnion} aria-label={titUnion} onClick={() => escuchar(zona)} className="no-drag grid h-8 w-8 shrink-0 place-items-center self-center rounded-full bg-sunken text-soft transition-colors hover:bg-accent-soft hover:text-accent">
+                  <Icono n="union" size={15} />
                 </button>
               )}
-              <button type="button" title={tr('Escuchar esta parte desde su principio', 'Play this section from start')} onClick={() => { audio.usar('resultado'); audio.ir(p.ini); void audio.resultado.play().catch(() => {}) }} className="no-drag flex items-center gap-2 rounded-xl bg-surface px-3 py-2 text-left text-[13px] hover:bg-sunken">
-                <span className={`h-2.5 w-2.5 rounded-full ${color[p.tipo]}`} />
-                <span>
-                  <b className="font-semibold">{nombres[p.tipo]}</b>
-                  <span className="num ml-2 text-soft">
-                    {fmt(p.ini)}–{fmt(p.fin)}
-                    {p.tipo !== 'cancion' ? ` · ${idioma === 'en' ? n : String(n).replace('.', ',')} ${tr('compases', 'bars')}` : nCortes ? ` · ${nCortes} ${nCortes === 1 ? tr('corte', 'cut') : tr('cortes', 'cuts')}` : ''}
-                  </span>
+              <button
+                type="button"
+                title={tr('Escuchar esta parte desde su principio', 'Play this section from start')}
+                onClick={() => { audio.usar('resultado'); audio.ir(p.ini); void audio.resultado.play().catch(() => {}) }}
+                style={{ flexGrow: Math.max(p.largo, total * 0.14), flexBasis: 0, borderTopColor: TONO_PARTE[p.tipo] }}
+                className="no-drag min-w-[84px] rounded-xl border-t-[3px] bg-sunken px-3 py-2 text-left transition-colors hover:bg-line"
+              >
+                <span className="block truncate text-[13px] font-semibold">{nombres[p.tipo]}</span>
+                <span className="num block truncate text-[11px] text-soft">
+                  {fmt(p.ini)}–{fmt(p.fin)}
+                  {p.tipo !== 'cancion' ? ` · ${idioma === 'en' ? n : String(n).replace('.', ',')} ${tr('compases', 'bars')}` : nCortes ? ` · ${nCortes} ${nCortes === 1 ? tr('corte', 'cut') : tr('cortes', 'cuts')}` : ''}
                 </span>
               </button>
-            </div>
+            </Fragment>
           )
         })}
       </div>
-      <p className="mt-2 px-1 text-[12px] leading-snug text-faint">{tr('Pulsa una parte para oírla desde su principio. Pulsa el botón entre dos partes para oír solo el paso de una a otra.', 'Click a section to play from its start, or the join icon between sections to audition that transition.')}</p>
+      <p className="mt-2 text-[11.5px] leading-snug text-faint">{tr('Pulsa una parte para oírla desde su principio. El botón entre dos partes prueba solo ese paso.', 'Click a section to play from its start; the join icon auditions that transition.')}</p>
+    </div>
+  )
+}
+
+const InspectorMemo = memo(Inspector)
+const TimelineMemo = memo(Timeline)
+const ModoRapidoMemo = memo(ModoRapido)
+
+/** Esqueleto de carga: la forma del editor mientras se abre la canción (conservando portada y título para la transición). */
+function Esqueleto({ proyecto, mac, portadaVT, onVolver }: { proyecto?: Proyecto; mac: boolean; portadaVT: string | null; onVolver: () => void }): JSX.Element {
+  const idioma = useIdioma()
+  const tr = useTr()
+  return (
+    <div className="flex h-full flex-col">
+      <header className={`drag flex h-16 shrink-0 items-center gap-2 pr-4 ${mac ? 'pl-24' : 'pl-4'}`}>
+        <BtnIcono n="atras" titulo={tr('Volver a la biblioteca', 'Back to library')} onClick={onVolver} />
+        {proyecto ? (
+          <>
+            <Portada p={proyecto} tam={44} vt={portadaVT === proyecto.id} />
+            <div className="ml-1 min-w-0">
+              <div className="display truncate text-[17px] font-semibold leading-tight">{proyecto.titulo || tr('Sin título', 'Untitled')}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] leading-tight text-soft">
+                <span className="truncate">{proyecto.artista || tr('Artista desconocido', 'Unknown artist')}</span>
+                {proyecto.bpm ? (
+                  <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium">
+                    {idioma === 'en' ? Math.round(proyecto.bpm * 10) / 10 : String(Math.round(proyecto.bpm * 10) / 10).replace('.', ',')} BPM
+                  </span>
+                ) : null}
+                {proyecto.camelot && <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium">{proyecto.camelot}</span>}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="esqueleto h-11 w-11 shrink-0 rounded-xl" />
+            <div className="ml-1 min-w-0">
+              <div className="esqueleto h-4 w-40 rounded-md" />
+              <div className="esqueleto mt-2 h-3 w-24 rounded-md" />
+            </div>
+          </>
+        )}
+        <div className="flex-1" />
+        <div className="esqueleto h-9 w-28 rounded-xl" />
+        <div className="esqueleto h-9 w-28 rounded-xl" />
+      </header>
+      <div className="flex min-h-0 flex-1 gap-5 px-6 pb-4">
+        <section className="flex min-w-0 flex-1 flex-col gap-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-hidden pr-1">
+            <div className="esqueleto h-14 rounded-2xl" />
+            <div className="esqueleto h-11 rounded-2xl" />
+            <div className="esqueleto h-[320px] rounded-3xl" />
+            <div className="esqueleto h-24 rounded-2xl" />
+          </div>
+          <div className="esqueleto h-[100px] shrink-0 rounded-2xl" />
+        </section>
+        <aside className="hidden w-[clamp(340px,27vw,440px)] shrink-0 overflow-hidden rounded-3xl bg-surface px-5 py-5 lg:block">
+          <div className="esqueleto h-5 w-24 rounded-md" />
+          {[0, 1, 2, 3, 4, 5].map((k) => (
+            <div key={k} className="mt-4">
+              <div className="esqueleto h-3.5 w-2/3 rounded-md" />
+              <div className="esqueleto mt-2 h-3 w-full rounded-md" />
+            </div>
+          ))}
+        </aside>
+      </div>
     </div>
   )
 }
 
 export function Editor(): JSX.Element {
-  const { abierto, cerrar, deshacer, rehacer, restablecer, preview, exportar, exportando, ajustes, info, guardarAjustes } = useStore()
+  const abierto = useStore((s) => s.abierto)
+  const abriendo = useStore((s) => s.abriendo)
+  const proyectos = useStore((s) => s.proyectos)
+  const preview = useStore((s) => s.preview)
+  const exportando = useStore((s) => s.exportando)
+  const ajustes = useStore((s) => s.ajustes)
+  const info = useStore((s) => s.info)
+  const portadaVT = useStore((s) => s.portadaVT)
+  const { cerrar, deshacer, rehacer, restablecer, exportar, guardarAjustes } = useStore(
+    useShallow((s) => ({ cerrar: s.cerrar, deshacer: s.deshacer, rehacer: s.rehacer, restablecer: s.restablecer, exportar: s.exportar, guardarAjustes: s.guardarAjustes }))
+  )
   const idioma = useIdioma()
   const tr = useTr()
   const mac = info?.plataforma === 'darwin'
   const [panel, setPanel] = useState(true)
+  const [panelEstado, setPanelEstado] = useState<'visible' | 'saliendo' | 'oculto'>('visible')
   const [menuAbierto, setMenuAbierto] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const refAbierto = useRef(abierto)
   refAbierto.current = abierto
+
+  useEffect(() => {
+    if (panel) {
+      setPanelEstado('visible')
+      return
+    }
+    setPanelEstado('saliendo')
+    const t = window.setTimeout(() => setPanelEstado('oculto'), 240)
+    return () => window.clearTimeout(t)
+  }, [panel])
 
   useEffect(() => {
     if (!menuAbierto) return
@@ -491,11 +593,8 @@ export function Editor(): JSX.Element {
   }, [deshacer, rehacer, exportar])
 
   if (!abierto) {
-    return (
-      <div className="grid h-full place-items-center text-soft">
-        <span className="pulso">{tr('Abriendo la canción…', 'Opening track…')}</span>
-      </div>
-    )
+    const proyecto = proyectos.find((p) => p.id === abriendo)
+    return <Esqueleto proyecto={proyecto} mac={mac} portadaVT={portadaVT} onVolver={() => void cerrar()} />
   }
   const { analisis: an, proyecto, deshacer: d, rehacer: r } = abierto
   const avisos = preview.info?.avisos ?? []
@@ -505,18 +604,23 @@ export function Editor(): JSX.Element {
 
   return (
     <div className="flex h-full flex-col">
-      <header className={`drag flex h-14 shrink-0 items-center gap-1 pr-4 ${mac ? 'pl-24' : 'pl-4'}`}>
+      <header className={`drag flex h-16 shrink-0 items-center gap-2 pr-4 ${mac ? 'pl-24' : 'pl-4'}`}>
         <BtnIcono n="atras" titulo={tr('Volver a la biblioteca', 'Back to library')} onClick={() => void cerrar()} />
-        {proyecto.portada && <img src={`media://p/${abierto.id}/pistas/portada.jpg`} alt="" className="ml-1 h-9 w-9 rounded-lg object-cover" draggable={false} />}
+        <Portada p={proyecto} tam={44} vt={portadaVT === abierto.id} />
         <div className="ml-1 min-w-0">
           <div className="display truncate text-[17px] font-semibold leading-tight">{an.titulo || proyecto.titulo}</div>
-          <div className="truncate text-[12px] leading-tight text-soft">
-            {an.artista || tr('Artista desconocido', 'Unknown artist')} · <span className="num">{idioma === 'en' ? an.bpm : an.bpm.toString().replace('.', ',')} BPM</span>
-            {an.camelot && <span className="num" title={an.key ? `${tr('Tonalidad', 'Key')} ${an.key}` : undefined}> · {an.camelot}</span>}
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] leading-tight text-soft">
+            <span className="truncate">{an.artista || tr('Artista desconocido', 'Unknown artist')}</span>
+            <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium">{idioma === 'en' ? an.bpm : an.bpm.toString().replace('.', ',')} BPM</span>
+            {an.camelot && (
+              <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium" title={an.key ? `${tr('Tonalidad', 'Key')} ${an.key}` : undefined}>
+                {an.camelot}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex-1" />
-        <div className="no-drag mr-2">
+        <div className="no-drag mr-1">
           <Segmentado
             valor={modoVista}
             opciones={[
@@ -526,8 +630,10 @@ export function Editor(): JSX.Element {
             onChange={(v) => void guardarAjustes({ vistaEditor: v })}
           />
         </div>
-        <BtnIcono n="deshacer" titulo={tr('Deshacer (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')} onClick={deshacer} disabled={!d.length} />
-        <BtnIcono n="rehacer" titulo={tr('Rehacer (Cmd/Ctrl+Mayús+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')} onClick={rehacer} disabled={!r.length} />
+        <div className="no-drag flex items-center rounded-xl bg-sunken p-0.5">
+          <BtnIcono n="deshacer" titulo={tr('Deshacer (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')} onClick={deshacer} disabled={!d.length} />
+          <BtnIcono n="rehacer" titulo={tr('Rehacer (Cmd/Ctrl+Mayús+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')} onClick={rehacer} disabled={!r.length} />
+        </div>
         <div ref={menuRef} className="relative">
           <BtnIcono n="puntos" titulo={tr('Más opciones', 'More options')} onClick={() => setMenuAbierto((v) => !v)} />
           {menuAbierto && (
@@ -539,51 +645,71 @@ export function Editor(): JSX.Element {
             </div>
           )}
         </div>
-        <Btn variante="primario" icono="bajar" className="ml-2" disabled={exportando.activo || !preview.info} onClick={() => void exportar()} titulo={tr('Exportar (Cmd/Ctrl+E)', 'Export (Cmd/Ctrl+E)')}>
+        <Btn variante="primario" icono="bajar" className="ml-1" disabled={exportando.activo || !preview.info} onClick={() => void exportar()} titulo={tr('Exportar (Cmd/Ctrl+E)', 'Export (Cmd/Ctrl+E)')}>
           {exportando.activo ? tr('Exportando…', 'Exporting…') : `${tr('Exportar', 'Export')} ${ajustes?.formato.toUpperCase() ?? ''}`}
         </Btn>
       </header>
       {exportando.activo && <Barra valor={exportando.fraction} className="absolute inset-x-0 top-0 rounded-none" />}
-      <div className="flex min-h-0 flex-1 gap-5 px-6 pb-6">
-        <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-          {rejillaVariable && (
-            <div className="flex items-start gap-3 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] text-ink">
-              <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
-              <span>
-                {tr(
-                  `Tempo variable (${establePct} % estable): esta canción oscila ligeramente de ritmo. Mantén Alt al arrastrar o ajusta la rejilla en Exportación → Avanzado.`,
-                  `Variable tempo (${establePct}% beatgrid lock): this track drifts slightly in tempo. Hold Alt while dragging or nudge the grid under Export → Advanced.`
-                )}
-              </span>
+      <div className="flex min-h-0 flex-1 gap-5 px-6 pb-4">
+        <section className="flex min-w-0 flex-1 flex-col gap-3">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {rejillaVariable && (
+              <div className="entra mb-3 flex items-start gap-3 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] text-ink" style={{ ['--i' as string]: 0 }}>
+                <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
+                <span>
+                  {tr(
+                    `Tempo variable (${establePct} % estable): esta canción oscila ligeramente de ritmo. Mantén Alt al arrastrar o ajusta la rejilla en Exportación → Avanzado.`,
+                    `Variable tempo (${establePct}% beatgrid lock): this track drifts slightly in tempo. Hold Alt while dragging or nudge the grid under Export → Advanced.`
+                  )}
+                </span>
+              </div>
+            )}
+            {modoVista === 'pro' ? (
+              <>
+                <div className="entra mb-3" style={{ ['--i' as string]: 1 }}>
+                  <Guia />
+                </div>
+                <div className="entra mb-3" style={{ ['--i' as string]: 2 }}>
+                  <BarraVista panel={panel} setPanel={setPanel} />
+                </div>
+                <div className="entra" style={{ ['--i' as string]: 3 }}>
+                  <TimelineMemo />
+                </div>
+              </>
+            ) : (
+              <div className="entra" style={{ ['--i' as string]: 1 }}>
+                <ModoRapidoMemo />
+              </div>
+            )}
+            <div className="entra mt-3" style={{ ['--i' as string]: 4 }}>
+              <Resumen />
             </div>
-          )}
-          {modoVista === 'pro' ? (
-            <>
-              <Guia />
-              <BarraVista panel={panel} setPanel={setPanel} />
-              <Timeline />
-            </>
-          ) : (
-            <ModoRapido />
-          )}
-          <Resumen />
-          <Transporte />
-          {preview.error && (
-            <div role="alert" className="flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] text-danger">
-              <Icono n="aviso" size={18} className="mt-0.5 shrink-0" />
-              <span>{preview.error}</span>
-            </div>
-          )}
-          {avisos.map((a) => (
-            <div key={a} className="flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] text-soft">
-              <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
-              <span>{(idioma === 'en' ? AVISOS_EN[a] : NOMBRE_AVISO[a]) ?? a}</span>
-            </div>
-          ))}
+            {preview.error && (
+              <div role="alert" className="entra mt-3 flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] text-danger" style={{ ['--i' as string]: 5 }}>
+                <Icono n="aviso" size={18} className="mt-0.5 shrink-0" />
+                <span>{preview.error}</span>
+              </div>
+            )}
+            {avisos.map((a, k) => (
+              <div key={a} className="entra mt-3 flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] text-soft" style={{ ['--i' as string]: 6 + k }}>
+                <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
+                <span>{(idioma === 'en' ? AVISOS_EN[a] : NOMBRE_AVISO[a]) ?? a}</span>
+              </div>
+            ))}
+          </div>
+          <div className="entra shrink-0" style={{ ['--i' as string]: 5 }}>
+            <Transporte />
+          </div>
         </section>
-        {modoVista === 'pro' && panel && (
-          <aside className="w-[372px] shrink-0 overflow-y-auto rounded-3xl bg-surface px-5 py-1">
-            <Inspector />
+        {modoVista === 'pro' && panelEstado !== 'oculto' && (
+          <aside
+            className={`w-[clamp(340px,27vw,440px)] shrink-0 overflow-y-auto rounded-3xl bg-surface px-5 py-1 ${panelEstado === 'saliendo' ? 'panel-sale' : 'panel-entra'}`}
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface py-2">
+              <span className="display text-[15px] font-semibold">{tr('Ajustes', 'Settings')}</span>
+              <BtnIcono n="cerrar" titulo={tr('Ocultar el panel (P)', 'Hide panel (P)')} onClick={() => setPanel(false)} />
+            </div>
+            <InspectorMemo />
           </aside>
         )}
       </div>
@@ -594,44 +720,51 @@ export function Editor(): JSX.Element {
 const ZOOM_MAX = 3000
 const zoomEvt = (d: { factor?: number; abs?: number; todo?: boolean }): void => void window.dispatchEvent(new CustomEvent('alargo:zoom', { detail: d }))
 
+/** Barra de vista: una sola tarjeta con grupos separados por divisores. */
 function BarraVista({ panel, setPanel }: { panel: boolean; setPanel: (v: boolean) => void }): JSX.Element {
-  const { iman, seguir, ondaModo, alto, zoom, zoomFit, setVista, abierto } = useStore()
+  const { iman, seguir, ondaModo, alto, zoom, zoomFit, setVista } = useStore(
+    useShallow((s) => ({ iman: s.iman, seguir: s.seguir, ondaModo: s.ondaModo, alto: s.alto, zoom: s.zoom, zoomFit: s.zoomFit, setVista: s.setVista }))
+  )
   const tr = useTr()
   const fit = Math.max(zoomFit, 0.5)
   const z = zoom > 0 ? zoom : fit
   const u = Math.max(0, Math.min(1, Math.log(z / fit) / Math.log(ZOOM_MAX / fit)))
+  const grupo = 'flex items-center gap-1.5'
+  const sep = 'h-6 w-px bg-line'
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-soft">
-      <div className="flex items-center gap-1.5" title={tr('Cómo se pegan al arrastrar. Mantén Alt para moverlo libre.', 'Snap behavior while dragging. Hold Alt for free placement.')}>
-        <span>{tr('Imán', 'Snap')}</span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-surface px-3 py-2 text-[12px] text-soft shadow-[0_1px_0_var(--line)]">
+      <div className={grupo} title={tr('Cómo se pegan al arrastrar. Mantén Alt para moverlo libre.', 'Snap behavior while dragging. Hold Alt for free placement.')}>
+        <span className="text-faint">{tr('Imán', 'Snap')}</span>
         <Segmentado valor={iman} opciones={[{ v: 'auto', t: 'Auto', titulo: tr('Cada cosa se pega a lo que le toca (compases, tiempos…)', 'Smart snap per marker') }, { v: 'compas', t: tr('Compás', 'Bar') }, { v: 'tiempo', t: tr('Tiempo', 'Beat') }, { v: 'libre', t: tr('Libre', 'Free'), titulo: tr('Sin imán: precisión total', 'No snap: ms precision') }]} onChange={(v) => setVista({ iman: v })} />
       </div>
-      <div className="flex items-center gap-1.5">
-        <span>{tr('Onda', 'Wave')}</span>
+      <div className={sep} />
+      <div className={grupo}>
+        <span className="text-faint">{tr('Onda', 'Wave')}</span>
         <Segmentado valor={ondaModo} opciones={[{ v: 'voz', t: tr('Voz', 'Vocal'), titulo: tr('Voz en color e instrumental en gris', 'Vocals colored, instrumental gray') }, { v: 'frecuencias', t: tr('Colores', 'RGB'), titulo: tr('Graves rojos, medios verdes y agudos azules, como en tu programa de DJ', 'Red bass, green mids, blue highs like Rekordbox') }]} onChange={(v) => setVista({ ondaModo: v })} />
       </div>
+      <div className={sep} />
       <button type="button" aria-pressed={seguir} title={tr('El cursor se queda a la vista mientras suena. Si te mueves a mano, deja de seguirlo hasta que vuelvas a dar al play (S)', 'Follow playhead (S)')} onClick={() => setVista({ seguir: !seguir })} className={`no-drag h-8 rounded-xl px-3 transition ${seguir ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken hover:text-ink'}`}>
         {tr('Seguir el cursor', 'Follow cursor')}
       </button>
       <div className="ml-auto flex items-center gap-1.5">
-        <button type="button" title={tr('Alejar (−)', 'Zoom out (−)')} aria-label={tr('Alejar', 'Zoom out')} onClick={() => zoomEvt({ factor: 1 / 1.6 })} className="no-drag grid h-7 w-7 place-items-center rounded-lg bg-sunken hover:text-ink">
+        <button type="button" title={tr('Alejar (−)', 'Zoom out (−)')} aria-label={tr('Alejar', 'Zoom out')} onClick={() => zoomEvt({ factor: 1 / 1.6 })} className="no-drag grid h-8 w-8 place-items-center rounded-lg bg-sunken hover:text-ink">
           <Icono n="menos" size={14} />
         </button>
-        <input type="range" aria-label="Zoom" style={{ width: 110, ['--p' as string]: `${u * 100}%` }} min={0} max={1} step={0.001} value={u} onChange={(e) => zoomEvt({ abs: fit * Math.pow(ZOOM_MAX / fit, parseFloat(e.target.value)) })} />
-        <button type="button" title={tr('Acercar (+)', 'Zoom in (+)')} aria-label={tr('Acercar', 'Zoom in')} onClick={() => zoomEvt({ factor: 1.6 })} className="no-drag grid h-7 w-7 place-items-center rounded-lg bg-sunken hover:text-ink">
+        <input type="range" aria-label="Zoom" style={{ width: 96, ['--p' as string]: `${u * 100}%` }} min={0} max={1} step={0.001} value={u} onChange={(e) => zoomEvt({ abs: fit * Math.pow(ZOOM_MAX / fit, parseFloat(e.target.value)) })} />
+        <button type="button" title={tr('Acercar (+)', 'Zoom in (+)')} aria-label={tr('Acercar', 'Zoom in')} onClick={() => zoomEvt({ factor: 1.6 })} className="no-drag grid h-8 w-8 place-items-center rounded-lg bg-sunken hover:text-ink">
           <Icono n="mas" size={14} />
         </button>
-        <button type="button" title={tr('Ver toda la canción (0)', 'Fit full track (0)')} onClick={() => zoomEvt({ todo: true })} className="no-drag h-7 rounded-lg bg-sunken px-2.5 hover:text-ink">
+        <button type="button" title={tr('Ver toda la canción (0)', 'Fit full track (0)')} onClick={() => zoomEvt({ todo: true })} className="no-drag h-8 rounded-lg bg-sunken px-2.5 hover:text-ink">
           {tr('Todo', 'Fit')}
         </button>
-        <button type="button" aria-pressed={alto > 1} title={tr('Pistas más altas para ver mejor la onda', 'Taller waveforms')} onClick={() => setVista({ alto: alto > 1 ? 1 : 1.7 })} className={`no-drag h-7 rounded-lg px-2.5 transition ${alto > 1 ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
+        <div className={sep} />
+        <button type="button" aria-pressed={alto > 1} title={tr('Pistas más altas para ver mejor la onda', 'Taller waveforms')} onClick={() => setVista({ alto: alto > 1 ? 1 : 1.7 })} className={`no-drag h-8 rounded-lg px-2.5 transition ${alto > 1 ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
           {tr('Pistas grandes', 'Tall tracks')}
         </button>
-        <button type="button" aria-pressed={!panel} title={tr('Oculta el panel de ajustes para tener la línea de tiempo a todo el ancho (P)', 'Toggle sidebar (P)')} onClick={() => setPanel(!panel)} className={`no-drag h-7 rounded-lg px-2.5 transition ${!panel ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
+        <button type="button" aria-pressed={!panel} title={tr('Oculta el panel de ajustes para tener la línea de tiempo a todo el ancho (P)', 'Toggle sidebar (P)')} onClick={() => setPanel(!panel)} className={`no-drag h-8 rounded-lg px-2.5 transition ${!panel ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
           {panel ? tr('Ocultar panel', 'Hide panel') : tr('Mostrar panel', 'Show panel')}
         </button>
       </div>
-      {!abierto && null}
     </div>
   )
 }

@@ -59,6 +59,10 @@ type Store = {
   setSpotify: (v: { fase: 'buscando' | 'descargando' | 'listo' | 'error'; mensaje?: string; progreso?: number; error?: string } | null) => void
   proyectos: Proyecto[]
   abierto: Abierto | null
+  /** Proyecto que se está abriendo (para mostrar su cabecera mientras carga). */
+  abriendo: string | null
+  /** Proyecto cuya portada lleva el nombre de la transición compartida biblioteca ↔ editor. */
+  portadaVT: string | null
   preview: Preview
   avisos: Aviso[]
   exportando: { activo: boolean; fraction: number }
@@ -202,6 +206,8 @@ export const useStore = create<Store>((set, get) => ({
   setSpotify: (spotify) => set({ spotify }),
   proyectos: [],
   abierto: null,
+  abriendo: null,
+  portadaVT: null,
   preview: { info: null, picos: null, vu: null, renderizando: false, error: null },
   avisos: [],
   exportando: { activo: false, fraction: 0 },
@@ -224,7 +230,10 @@ export const useStore = create<Store>((set, get) => ({
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => aplicarTema(get().ajustes?.tema ?? 'sistema'))
     set({ info, ajustes, proyectos, idioma: resolverIdioma(ajustes.idioma, info.locale) })
     void get().comprobarActualizacion(false)
-    api.proyectos.alEvento((p: Proyecto) => {
+    // El progreso del análisis llega muchas veces por segundo: se agrupa (≤ 4 por segundo) para no repintar la biblioteca sin parar.
+    const retenidos = new Map<string, Proyecto>()
+    let temporizadorProgreso = 0
+    const aplicarProyecto = (p: Proyecto): void => {
       set((s) => {
         if (p.error === '__borrado__') return { proyectos: s.proyectos.filter((x) => x.id !== p.id) }
         const i = s.proyectos.findIndex((x) => x.id === p.id)
@@ -236,6 +245,24 @@ export const useStore = create<Store>((set, get) => ({
         copia[i] = { ...p }
         return { proyectos: copia }
       })
+    }
+    api.proyectos.alEvento((p: Proyecto) => {
+      const previo = get().proyectos.find((x) => x.id === p.id)
+      const soloProgreso = !!previo && previo.estado === 'analizando' && p.estado === 'analizando' && previo.portada === p.portada && previo.color === p.color
+      if (!soloProgreso) {
+        retenidos.delete(p.id)
+        aplicarProyecto(p)
+        return
+      }
+      retenidos.set(p.id, p)
+      if (!temporizadorProgreso) {
+        temporizadorProgreso = window.setTimeout(() => {
+          temporizadorProgreso = 0
+          const lote = [...retenidos.values()]
+          retenidos.clear()
+          lote.forEach(aplicarProyecto)
+        }, 250)
+      }
     })
     api.motor.alProgreso((p: { fase: string; fraction: number; detalle?: string }) => {
       set((s) => (s.instalacion?.activa ? { instalacion: { ...s.instalacion, fase: p.fase, fraction: p.fraction, detalle: p.detalle } } : {}))
@@ -263,7 +290,10 @@ export const useStore = create<Store>((set, get) => ({
     await get().refrescarMotor()
   },
 
-  irA: (v) => transicionVista(get().vista, v, () => set({ vista: v })),
+  irA: (v) => {
+    flushSync(() => set({ portadaVT: null }))
+    transicionVista(get().vista, v, () => set({ vista: v }))
+  },
 
   async guardarAjustes(a) {
     const r = await window.api.ajustes.guardar(a)
@@ -339,7 +369,8 @@ export const useStore = create<Store>((set, get) => ({
     arrastrando = false
     audio.liberar()
     const prev = get().abierto
-    set({ abierto: null, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
+    flushSync(() => set({ portadaVT: id }))
+    set({ abierto: null, abriendo: id, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
     transicionVista(get().vista, 'editor', () => set({ vista: 'editor' }))
     try {
       if (prev) await window.api.proyectos.guardarEdicion(prev.id, prev.edicion)
@@ -368,11 +399,11 @@ export const useStore = create<Store>((set, get) => ({
       audio.cargarOriginal(`media://p/${id}/pistas/original.flac`)
       audio.usar('resultado')
       abierto.analisis = conRejilla(abierto, edicion)
-      set({ abierto })
+      set({ abierto, abriendo: null })
       get().render()
     } catch (e: any) {
       if (sesion !== sesionAbierto) return
-      set({ vista: 'biblioteca', preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
+      set({ vista: 'biblioteca', abriendo: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
       get().avisar(tx(get().idioma, 'No se pudo abrir: ', 'Could not open: ') + e.message, 'error')
     }
   },
@@ -386,7 +417,7 @@ export const useStore = create<Store>((set, get) => ({
     zonaPendiente = null
     arrastrando = false
     const a = get().abierto
-    transicionVista(get().vista, 'biblioteca', () => set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } }))
+    transicionVista(get().vista, 'biblioteca', () => set({ vista: 'biblioteca', abierto: null, abriendo: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } }))
     if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
     void window.api.proyectos.cerrar()
   },

@@ -7,7 +7,8 @@ import { useStore } from './store'
 import { Icono } from './ui'
 
 function Avisos(): JSX.Element {
-  const { avisos, quitarAviso } = useStore()
+  const avisos = useStore((s) => s.avisos)
+  const quitarAviso = useStore((s) => s.quitarAviso)
   const tr = useTr()
   return (
     <div className="pointer-events-none fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
@@ -30,7 +31,9 @@ function Avisos(): JSX.Element {
 }
 
 export function App(): JSX.Element {
-  const { vista, init, crear } = useStore()
+  const vista = useStore((s) => s.vista)
+  const init = useStore((s) => s.init)
+  const crear = useStore((s) => s.crear)
   const tr = useTr()
   const [arrastrando, setArrastrando] = useState(false)
 
@@ -82,7 +85,7 @@ export function App(): JSX.Element {
       {vista === 'editor' && <Editor />}
       {vista === 'ajustes' && <Ajustes />}
       {arrastrando && (
-        <div className="pointer-events-none absolute inset-3 z-40 grid place-items-center rounded-[28px] border-2 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-3 z-40 grid place-items-center rounded-[28px] border-2 border-dashed border-accent bg-accent-soft/90">
           <div className="display text-[28px] font-bold text-accent">{tr('Suelta para analizar', 'Drop to analyze')}</div>
         </div>
       )}

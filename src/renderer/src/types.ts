@@ -147,6 +147,7 @@ export type Proyecto = {
   etapa?: string
   inicio?: number
   portada?: boolean
+  color?: string
 }
 
 export type NivelesRender = {

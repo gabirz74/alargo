@@ -34,7 +34,7 @@ export function servirMedia(): void {
       if (!ruta.startsWith(base + sep)) return new Response('No permitido', { status: 403 })
       const ext = ruta.slice(ruta.lastIndexOf('.')).toLowerCase()
       const total = statSync(ruta).size
-      const cab: Record<string, string> = { 'Content-Type': TIPOS[ext] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' }
+      const cab: Record<string, string> = { 'Content-Type': TIPOS[ext] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': ext === '.jpg' || ext === '.jpeg' || ext === '.png' ? 'private, max-age=600' : 'no-store' }
       const rango = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') ?? '')
       if (rango && total > 0 && (rango[1] !== '' || rango[2] !== '')) {
         let ini: number
