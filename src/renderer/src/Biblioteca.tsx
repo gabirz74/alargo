@@ -102,16 +102,48 @@ function Instalador(): JSX.Element {
 
 type TamSoltar = 'grande' | 'normal' | 'compacto'
 
-/** Logotipo de barras: quieto, salvo un par de latidos al aparecer, al añadir algo (`latido` cambia) o con el ratón. */
+// Barras del icono de la app (y1, y2 en una caja de 1024): la misma onda que se ve en el Dock / la barra de tareas.
+const ONDA: [number, number][] = [[385, 640], [388, 637], [395, 630], [342, 684], [312, 714], [361, 664], [365, 660], [316, 710], [341, 685], [399, 627], [403, 623]]
+
+/**
+ * Logotipo = el icono de la app, quieto. Solo reacciona con un destello que lo cruza una vez
+ * (al pasar el ratón o cuando `latido` cambia, p. ej. al añadir una canción).
+ */
 function Marca({ tam = 40, latido = 0 }: { tam?: number; latido?: number }): JSX.Element {
-  const alto = Math.round(tam * 0.46)
+  const [brillo, setBrillo] = useState(false)
+  const primero = useRef(true)
+  useEffect(() => {
+    if (primero.current) {
+      primero.current = false
+      return
+    }
+    setBrillo(true)
+  }, [latido])
+  useEffect(() => {
+    if (!brillo) return
+    const t = window.setTimeout(() => setBrillo(false), 900)
+    return () => window.clearTimeout(t)
+  }, [brillo])
   return (
-    <span className="marca grid shrink-0 place-items-center overflow-hidden rounded-[30%] bg-accent-soft text-accent" style={{ width: tam, height: tam }} aria-hidden="true">
-      <span key={latido} className="eq latir flex items-end gap-[3px]" style={{ height: alto }}>
-        {[0.75, 0.5, 1, 0.65, 0.4].map((h, k) => (
-          <span key={k} style={{ height: `${h * 100}%`, animationDelay: `${k * 0.11}s` }} />
+    <span
+      className="marca relative block shrink-0 overflow-hidden rounded-[24%] shadow-[0_6px_18px_-8px_rgb(58_63_240/0.7)]"
+      style={{ width: tam, height: tam }}
+      onMouseEnter={() => setBrillo(true)}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 1024 1024" width={tam} height={tam} className="block">
+        <defs>
+          <linearGradient id="marca-fondo" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#4549f2" />
+            <stop offset="1" stopColor="#2f33d6" />
+          </linearGradient>
+        </defs>
+        <rect width="1024" height="1024" fill="url(#marca-fondo)" />
+        {ONDA.map(([y1, y2], i) => (
+          <rect key={i} x={136 + i * 71} y={y1} width={42} height={y2 - y1} rx={21} fill="#fff" opacity={0.68 + (i / (ONDA.length - 1)) * 0.32} />
         ))}
-      </span>
+      </svg>
+      {brillo && <span className="destello pointer-events-none absolute inset-y-0 w-1/2" />}
     </span>
   )
 }
@@ -627,7 +659,17 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
             </div>
           )}
           {(p.estado === 'analizando' || p.estado === 'en_cola') && <Btn tam="sm" variante="fantasma" onClick={() => void api.cancelar(p.id)}>{tr('Cancelar', 'Cancel')}</Btn>}
-          {listo && <Icono n="derecha" size={16} className="text-faint transition-transform group-hover:translate-x-0.5" />}
+          {listo && (
+            <button
+              type="button"
+              onClick={() => void abrir(p.id)}
+              aria-label={tr(`Abrir «${p.titulo}»`, `Open "${p.titulo}"`)}
+              title={tr('Abrir', 'Open')}
+              className="no-drag grid h-8 w-8 place-items-center rounded-lg text-faint transition-[color,background-color,transform] hover:bg-sunken hover:text-ink group-hover:translate-x-0.5"
+            >
+              <Icono n="derecha" size={16} />
+            </button>
+          )}
           {p.estado !== 'analizando' && p.estado !== 'en_cola' && (confirmar ? (
             <Btn tam="sm" variante="peligro" onClick={() => void api.borrar(p.id)}>{tr('¿Quitar y borrar pistas?', 'Delete stems & remove?')}</Btn>
           ) : (

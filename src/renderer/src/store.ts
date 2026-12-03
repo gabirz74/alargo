@@ -1,8 +1,32 @@
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { audio } from './audio'
 import { resolverIdioma, tx, type Idioma } from './i18n'
 import type { Actualizacion, Ajustes, Analisis, Edicion, Efectos, EstadoMotor, Hardware, InfoRender, Picos, Proyecto } from './types'
 import { clamp, decodificarPicos, decodificarVu, esQuickHitter, normalizarCortes, rangoQuickHitter, snapBar } from './util'
+
+/**
+ * Cambia de pantalla con una transición animada (View Transitions de Chromium): se captura la pantalla
+ * de salida, se aplica el cambio y se animan las dos según el sentido (Ajustes sube/baja, el editor se abre/cierra).
+ */
+function transicionVista(desde: Vista, hacia: Vista, aplicar: () => void): void {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }
+  if (desde === hacia || !doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    aplicar()
+    return
+  }
+  const tipo = hacia === 'ajustes' ? 'ajustes-in' : desde === 'ajustes' ? 'ajustes-out' : hacia === 'editor' ? 'editor-in' : 'editor-out'
+  document.documentElement.dataset.trans = tipo
+  try {
+    const t = doc.startViewTransition(() => flushSync(aplicar))
+    void t.finished.finally(() => {
+      if (document.documentElement.dataset.trans === tipo) delete document.documentElement.dataset.trans
+    })
+  } catch {
+    delete document.documentElement.dataset.trans
+    aplicar()
+  }
+}
 
 type Abierto = {
   id: string
@@ -239,7 +263,7 @@ export const useStore = create<Store>((set, get) => ({
     await get().refrescarMotor()
   },
 
-  irA: (v) => set({ vista: v }),
+  irA: (v) => transicionVista(get().vista, v, () => set({ vista: v })),
 
   async guardarAjustes(a) {
     const r = await window.api.ajustes.guardar(a)
@@ -315,7 +339,8 @@ export const useStore = create<Store>((set, get) => ({
     arrastrando = false
     audio.liberar()
     const prev = get().abierto
-    set({ vista: 'editor', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
+    set({ abierto: null, preview: { info: null, picos: null, vu: null, renderizando: true, error: null } })
+    transicionVista(get().vista, 'editor', () => set({ vista: 'editor' }))
     try {
       if (prev) await window.api.proyectos.guardarEdicion(prev.id, prev.edicion)
       if (sesion !== sesionAbierto) return
@@ -361,7 +386,7 @@ export const useStore = create<Store>((set, get) => ({
     zonaPendiente = null
     arrastrando = false
     const a = get().abierto
-    set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } })
+    transicionVista(get().vista, 'biblioteca', () => set({ vista: 'biblioteca', abierto: null, preview: { info: null, picos: null, vu: null, renderizando: false, error: null } }))
     if (a) await window.api.proyectos.guardarEdicion(a.id, a.edicion)
     void window.api.proyectos.cerrar()
   },

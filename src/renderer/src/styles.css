@@ -304,6 +304,19 @@ input[type='range']::-webkit-slider-thumb {
   background: var(--accent);
   animation: barrido 1.2s ease-in-out infinite;
 }
+@keyframes destello {
+  from {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  to {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+.destello {
+  left: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: destello 0.85s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
 @keyframes realce {
   0% {
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
@@ -348,6 +361,7 @@ input[type='range']::-webkit-slider-thumb {
   .portada-in,
   .eq.latir > span,
   .marca:hover .eq > span,
+  .destello,
   .realce,
   .girar,
   .flotar,
@@ -356,5 +370,85 @@ input[type='range']::-webkit-slider-thumb {
   }
   * {
     transition: none !important;
+  }
+}
+
+/* --- transiciones entre pantallas (View Transitions): ver transicionVista() en store.ts --- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.42s;
+  animation-timing-function: cubic-bezier(0.3, 0.8, 0.2, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+@keyframes vt-desde-derecha {
+  from {
+    opacity: 0;
+    transform: translateX(56px);
+  }
+}
+@keyframes vt-hacia-derecha {
+  to {
+    opacity: 0;
+    transform: translateX(56px);
+  }
+}
+@keyframes vt-alejar {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes vt-acercar-desde-lejos {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes vt-acercar-desde-cerca {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+@keyframes vt-pasar-de-largo {
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+html[data-trans='ajustes-in']::view-transition-new(root) {
+  animation-name: vt-desde-derecha;
+  z-index: 2;
+}
+html[data-trans='ajustes-in']::view-transition-old(root) {
+  animation-name: vt-alejar;
+}
+html[data-trans='ajustes-out']::view-transition-old(root) {
+  animation-name: vt-hacia-derecha;
+  z-index: 2;
+}
+html[data-trans='ajustes-out']::view-transition-new(root) {
+  animation-name: vt-acercar-desde-lejos;
+}
+/* abrir una canción: la biblioteca «pasa de largo» y el editor llega desde dentro */
+html[data-trans='editor-in']::view-transition-old(root) {
+  animation-name: vt-pasar-de-largo;
+}
+html[data-trans='editor-in']::view-transition-new(root) {
+  animation-name: vt-acercar-desde-lejos;
+  animation-delay: 0.06s;
+}
+/* volver: el editor se aleja y la biblioteca vuelve desde delante */
+html[data-trans='editor-out']::view-transition-old(root) {
+  animation-name: vt-alejar;
+}
+html[data-trans='editor-out']::view-transition-new(root) {
+  animation-name: vt-acercar-desde-cerca;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
   }
 }
