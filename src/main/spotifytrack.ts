@@ -165,7 +165,7 @@ export function ordenarCandidatos(resultados: Record<string, unknown>[], pista: 
     lista.push({
       url,
       titulo: String(r.title ?? r.fulltitle ?? 'Sin título'),
-      canal: String(r.channel ?? r.uploader ?? 'YouTube'),
+      canal: String(r.channel ?? r.uploader ?? 'Audio'),
       duracionS: Number(r.duration ?? 0),
       puntos
     })

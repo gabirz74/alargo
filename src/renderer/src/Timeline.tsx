@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { audio } from './audio'
 import { ponerArrastre, useStore } from './store'
-import type { Picos, PicosCrudos } from './types'
+import type { Edicion, InfoRender, Picos, PicosCrudos } from './types'
+import { abrirSeccion, seccionActual, suscribirSeccion } from './ui'
 import { aBruto, aPantalla, barNumber, clamp, decodificarPicos, fmt, fmtMs, snapBar, T4 } from './util'
 
 const PADL = 16
@@ -15,15 +16,96 @@ let A_H = 132
 let B_Y = 0
 let B_H = 100
 let TOTAL = 0
+let FX_Y = 0
+let FX_H = 0
 const TOP = MINI_H + RULER
-function medidas(f: number): void {
+const FX_CAB = 16 // cabecera de la pista de efectos
+const FX_CARRIL = 17 // alto de cada carril (barra de 14 px + 3 de separación)
+function medidas(f: number, carriles = 0): void {
   A_H = Math.round(132 * f)
   B_H = Math.round(100 * f)
   A_Y = TOP + 28
   B_Y = A_Y + A_H + 36
-  TOTAL = B_Y + B_H + 6
+  FX_Y = B_Y + B_H + 6
+  FX_H = carriles > 0 ? FX_CAB + carriles * FX_CARRIL + 4 : 0
+  TOTAL = (carriles > 0 ? FX_Y + FX_H : B_Y + B_H) + 6
 }
 medidas(1)
+
+// ——— Pista de efectos: cada efecto activo es una barra con su color en su propio carril (los que no coinciden en el tiempo comparten carril) ———
+type MarcaFx = { ini: number; fin: number; etiqueta: string; zona: 'Entrada' | 'Transición' | 'Salida'; carril: number }
+let MARCAS_FX: MarcaFx[] = []
+let FX_HITS: { x0: number; x1: number; y0: number; y1: number; texto: string }[] = []
+const TONO_FX: Record<string, number> = {
+  Filtro: 215, Crescendo: 150, Bombo: 22, Bombeo: 42, '+Batería': 330, Riser: 28, Platillo: 190, Sirena: 285, Redoble: 348,
+  Tartamudeo: 262, Freno: 6, Corte: 312, Silencio: 238, Golpe: 48, 'Sub grave': 255, Eco: 172, Reverb: 202, 'Bat. fondo': 330,
+  'Corte ritmo': 300, 'Golpe final': 52
+}
+const colorFx = (etiqueta: string): string => `hsl(${TONO_FX[etiqueta] ?? 200} 62% 46%)`
+
+function marcasEfectos(e: Edicion, info: InfoRender, T: number, t4: number): { marcas: MarcaFx[]; carriles: number } {
+  const crudas: Omit<MarcaFx, 'carril'>[] = []
+  const segIntro = info.segmentos.find((s) => s.tipo === 'intro')
+  const segAc = info.segmentos.find((s) => s.tipo === 'acapela')
+  const dur = info.duracion_s
+  const fxi = e.fx?.intro
+  const poner = (zona: MarcaFx['zona'], ini: number, fin: number, etiqueta: string): void => void crudas.push({ zona, ini, fin, etiqueta })
+  if (segIntro && fxi) {
+    const f = segIntro.fin
+    const i0 = segIntro.ini
+    if (fxi.filtro.on) poner('Entrada', Math.max(i0, f - fxi.filtro.compases * t4), f, 'Filtro')
+    if (fxi.crescendo.on) poner('Entrada', i0, f, 'Crescendo')
+    if (fxi.bombo.on) poner('Entrada', i0, f, 'Bombo')
+    if (fxi.bombeo.on) poner('Entrada', i0, f, 'Bombeo')
+    if (fxi.bateria.on) poner('Entrada', i0, f, '+Batería')
+    if (fxi.riser.on) poner('Entrada', Math.max(i0, f - fxi.riser.compases * t4), f, 'Riser')
+    if (fxi.platillo_inv.on) poner('Entrada', Math.max(i0, f - fxi.platillo_inv.tiempos * T), f, 'Platillo')
+    if (fxi.sirena.on) poner('Entrada', Math.max(i0, f - fxi.sirena.compases * t4), f, 'Sirena')
+    if (fxi.redoble.on) poner('Entrada', Math.max(i0, f - fxi.redoble.tiempos * T), f, 'Redoble')
+    if (fxi.tartamudeo.on) poner('Entrada', Math.max(i0, f - fxi.tartamudeo.tiempos * T), f, 'Tartamudeo')
+    if (fxi.freno.on) poner('Entrada', Math.max(i0, f - fxi.freno.tiempos * T), f, 'Freno')
+    if (fxi.corte.on) poner('Entrada', Math.max(i0, f - fxi.corte.tiempos * T), f, 'Corte')
+    if (fxi.impacto.on) poner('Entrada', f, Math.min(dur, f + 1.5), 'Golpe')
+    if (fxi.caida_graves.on) poner('Entrada', f, Math.min(dur, f + 1.3), 'Sub grave')
+  }
+  const ftr = e.fx?.transicion
+  if (segAc && ftr) {
+    const a = segAc.ini
+    if (ftr.filtro.on) poner('Transición', Math.max(0, a - ftr.filtro.compases * t4), a, 'Filtro')
+    if (ftr.riser.on) poner('Transición', Math.max(0, a - ftr.riser.compases * t4), a, 'Riser')
+    if (ftr.platillo_inv.on) poner('Transición', Math.max(0, a - ftr.platillo_inv.tiempos * T), a, 'Platillo')
+    if (ftr.sirena.on) poner('Transición', Math.max(0, a - ftr.sirena.compases * t4), a, 'Sirena')
+    if (ftr.redoble.on) poner('Transición', Math.max(0, a - ftr.redoble.tiempos * T), a, 'Redoble')
+    if (ftr.silencio.on) poner('Transición', Math.max(0, a - ftr.silencio.tiempos * T), a, 'Silencio')
+    if (ftr.freno.on) poner('Transición', Math.max(0, a - ftr.freno.tiempos * T), a, 'Freno')
+    if (ftr.tartamudeo.on) poner('Transición', Math.max(0, a - ftr.tartamudeo.tiempos * T), a, 'Tartamudeo')
+    if (ftr.eco.on) poner('Transición', Math.max(0, a - T), a, 'Eco')
+    if (ftr.impacto.on) poner('Transición', a, Math.min(dur, a + 1.5), 'Golpe')
+    if (ftr.caida_graves.on) poner('Transición', a, Math.min(dur, a + 1.3), 'Sub grave')
+  }
+  const fxs = e.fx?.salida
+  if (segAc && fxs) {
+    if (fxs.bateria.on) poner('Salida', segAc.ini, segAc.fin, 'Bat. fondo')
+    if (fxs.filtro.on) poner('Salida', Math.max(segAc.ini, segAc.fin - fxs.filtro.compases * t4), segAc.fin, 'Filtro')
+    if (fxs.corte_ritmico.on) poner('Salida', Math.max(segAc.ini, segAc.fin - fxs.corte_ritmico.compases * t4), segAc.fin, 'Corte ritmo')
+    if (fxs.freno.on) poner('Salida', Math.max(segAc.ini, segAc.fin - fxs.freno.tiempos * T), segAc.fin, 'Freno')
+    if (fxs.eco.on) poner('Salida', Math.max(segAc.ini, segAc.fin - 2 * T), dur, 'Eco')
+    if (fxs.reverb.on) poner('Salida', Math.max(segAc.ini, segAc.fin - fxs.reverb.seg), dur, 'Reverb')
+    if (fxs.impacto_final.on) poner('Salida', Math.max(segAc.ini, segAc.fin - 0.1), dur, 'Golpe final')
+  }
+  // Reparto en carriles: el más largo primero; cada barra va al primer carril donde no choca con otra en el tiempo.
+  const orden = crudas.map((m, i) => ({ m, i })).sort((a, b) => a.m.ini - b.m.ini || b.m.fin - a.m.fin || a.i - b.i)
+  const finCarril: number[] = []
+  const marcas: MarcaFx[] = []
+  for (const { m } of orden) {
+    const fin = Math.max(m.fin, m.ini + 0.9) // una barra muy corta ocupa al menos eso para no tocar a la siguiente
+    let c = finCarril.findIndex((f) => f <= m.ini + 0.02)
+    if (c < 0) c = finCarril.length
+    finCarril[c] = fin + 0.15
+    marcas.push({ ...m, carril: c })
+  }
+  return { marcas, carriles: finCarril.length }
+}
 
 type Hit = { tipo: 'R' | 'intro' | 'introFin' | 'ac' | 'acFin' | 'playA' | 'playB' | 'corteX' | 'corteOrigX'; idx?: number; x0: number; x1: number; y0: number; y1: number }
 type Colores = Record<'kick' | 'surface' | 'sunken' | 'ink' | 'soft' | 'faint' | 'line' | 'accent' | 'graphite' | 'inst' | 'ok', string>
@@ -107,7 +189,9 @@ export function Timeline(): JSX.Element {
   const ondaModo = useStore((s) => s.ondaModo)
   const setVista = useStore((s) => s.setVista)
 
-  medidas(alto)
+  const fxPista = abierto && preview.info ? marcasEfectos(abierto.edicion, preview.info, abierto.analisis.grid.T, T4(abierto.analisis)) : { marcas: [], carriles: 0 }
+  MARCAS_FX = fxPista.marcas
+  medidas(alto, fxPista.carriles)
   const an = abierto?.analisis
   const dur = an?.duracion_s ?? 1
   const durB = preview.info?.duracion_s ?? 0
@@ -118,9 +202,14 @@ export function Timeline(): JSX.Element {
 
   const est = useRef({ abierto, preview, pps, W, ondaModo })
   est.current = { abierto, preview, pps, W, ondaModo }
+  const ruedaEst = useRef({ pps, fit, setZoom })
+  ruedaEst.current = { pps, fit, setZoom }
   useEffect(() => {
     sucio.current = true
   }, [abierto, preview, pps, W, alto, ondaModo])
+  useEffect(() => suscribirSeccion(() => {
+    sucio.current = true
+  }), [])
   useEffect(() => {
     if (Math.abs(useStore.getState().zoomFit - fit) > 1e-6) setVista({ zoomFit: fit })
   }, [fit, setVista])
@@ -607,6 +696,12 @@ export function Timeline(): JSX.Element {
         ctx.fillRect(x0, B_Y, x1 - x0, B_H)
         ctx.globalAlpha = 1
         const rs = useStore.getState().resalte
+        const secAct = seccionActual()
+        const secCoincide =
+          (s.tipo === 'intro' && (secAct === 'intro' || secAct === 'fx-entrada')) ||
+          (s.tipo === 'cancion' && secAct === 'entrada') ||
+          (s.tipo === 'acapela' && (secAct === 'acapela' || secAct === 'transicion' || secAct === 'fx-salida')) ||
+          (s.tipo === 'outro' && secAct === 'outro')
         if (rs && Date.now() < rs.hasta && ((rs.zona === 'intro' && s.tipo === 'intro') || (rs.zona === 'acapela' && s.tipo === 'acapela') || (rs.zona === 'outro' && s.tipo === 'outro'))) {
           ctx.strokeStyle = rs.zona === 'outro' ? C.ok : C.accent
           ctx.lineWidth = 3
@@ -615,6 +710,13 @@ export function Timeline(): JSX.Element {
           ctx.globalAlpha = 1
           ctx.lineWidth = 1
           sucio.current = true
+        } else if (secCoincide) {
+          ctx.strokeStyle = s.tipo === 'outro' ? C.ok : s.tipo === 'acapela' ? C.accent : C.ink
+          ctx.lineWidth = 2
+          ctx.globalAlpha = 0.55
+          ctx.strokeRect(x0 + 1, B_Y + 1, x1 - x0 - 2, B_H - 2)
+          ctx.globalAlpha = 1
+          ctx.lineWidth = 1
         }
         ctx.save()
         ctx.beginPath()
@@ -661,79 +763,6 @@ export function Timeline(): JSX.Element {
         ctx.setLineDash([])
       }
       ctx.globalAlpha = 1
-      // marcas visuales de efectos activos (intro, transición antes de la acapela y salida)
-      {
-        type MarcaFx = { ini: number; fin: number; etiqueta: string }
-        const marcasFx: MarcaFx[] = []
-        const segIntro = info.segmentos.find((s) => s.tipo === 'intro')
-        const segAc = info.segmentos.find((s) => s.tipo === 'acapela')
-        const fxi = e.fx?.intro
-        if (segIntro && fxi) {
-          const tFinI = segIntro.fin
-          if (fxi.filtro.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.filtro.compases * t4), fin: tFinI, etiqueta: 'Filtro' })
-          if (fxi.crescendo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Crescendo' })
-          if (fxi.bombo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Bombo' })
-          if (fxi.bombeo.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: 'Bombeo' })
-          if (fxi.bateria.on) marcasFx.push({ ini: segIntro.ini, fin: tFinI, etiqueta: '+Batería' })
-          if (fxi.riser.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.riser.compases * t4), fin: tFinI, etiqueta: 'Riser' })
-          if (fxi.platillo_inv.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.platillo_inv.tiempos * T), fin: tFinI, etiqueta: 'Platillo' })
-          if (fxi.sirena.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.sirena.compases * t4), fin: tFinI, etiqueta: 'Sirena' })
-          if (fxi.redoble.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.redoble.tiempos * T), fin: tFinI, etiqueta: 'Redoble' })
-          if (fxi.tartamudeo.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.tartamudeo.tiempos * T), fin: tFinI, etiqueta: 'Tartamudeo' })
-          if (fxi.freno.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.freno.tiempos * T), fin: tFinI, etiqueta: 'Freno' })
-          if (fxi.corte.on) marcasFx.push({ ini: Math.max(segIntro.ini, tFinI - fxi.corte.tiempos * T), fin: tFinI, etiqueta: 'Corte' })
-          if (fxi.impacto.on) marcasFx.push({ ini: tFinI, fin: Math.min(info.duracion_s, tFinI + 1.5), etiqueta: 'Golpe' })
-          if (fxi.caida_graves.on) marcasFx.push({ ini: tFinI, fin: Math.min(info.duracion_s, tFinI + 1.3), etiqueta: 'Sub grave' })
-        }
-        const ftr = e.fx?.transicion
-        if (segAc && ftr) {
-          const tA = segAc.ini
-          if (ftr.filtro.on) marcasFx.push({ ini: Math.max(0, tA - ftr.filtro.compases * t4), fin: tA, etiqueta: 'Filtro' })
-          if (ftr.riser.on) marcasFx.push({ ini: Math.max(0, tA - ftr.riser.compases * t4), fin: tA, etiqueta: 'Riser' })
-          if (ftr.platillo_inv.on) marcasFx.push({ ini: Math.max(0, tA - ftr.platillo_inv.tiempos * T), fin: tA, etiqueta: 'Platillo' })
-          if (ftr.sirena.on) marcasFx.push({ ini: Math.max(0, tA - ftr.sirena.compases * t4), fin: tA, etiqueta: 'Sirena' })
-          if (ftr.redoble.on) marcasFx.push({ ini: Math.max(0, tA - ftr.redoble.tiempos * T), fin: tA, etiqueta: 'Redoble' })
-          if (ftr.silencio.on) marcasFx.push({ ini: Math.max(0, tA - ftr.silencio.tiempos * T), fin: tA, etiqueta: 'Silencio' })
-          if (ftr.freno.on) marcasFx.push({ ini: Math.max(0, tA - ftr.freno.tiempos * T), fin: tA, etiqueta: 'Freno' })
-          if (ftr.tartamudeo.on) marcasFx.push({ ini: Math.max(0, tA - ftr.tartamudeo.tiempos * T), fin: tA, etiqueta: 'Tartamudeo' })
-          if (ftr.eco.on) marcasFx.push({ ini: Math.max(0, tA - T), fin: tA, etiqueta: 'Eco' })
-          if (ftr.impacto.on) marcasFx.push({ ini: tA, fin: Math.min(info.duracion_s, tA + 1.5), etiqueta: 'Golpe' })
-          if (ftr.caida_graves.on) marcasFx.push({ ini: tA, fin: Math.min(info.duracion_s, tA + 1.3), etiqueta: 'Sub grave' })
-        }
-        const fxs = e.fx?.salida
-        if (segAc && fxs) {
-          const tFin = info.duracion_s
-          if (fxs.bateria.on) marcasFx.push({ ini: segAc.ini, fin: segAc.fin, etiqueta: 'Bat. fondo' })
-          if (fxs.filtro.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.filtro.compases * t4), fin: segAc.fin, etiqueta: 'Filtro' })
-          if (fxs.corte_ritmico.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.corte_ritmico.compases * t4), fin: segAc.fin, etiqueta: 'Corte ritmo' })
-          if (fxs.freno.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.freno.tiempos * T), fin: segAc.fin, etiqueta: 'Freno' })
-          if (fxs.eco.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - 2 * T), fin: tFin, etiqueta: 'Eco' })
-          if (fxs.reverb.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - fxs.reverb.seg), fin: tFin, etiqueta: 'Reverb' })
-          if (fxs.impacto_final.on) marcasFx.push({ ini: Math.max(segAc.ini, segAc.fin - 0.1), fin: tFin, etiqueta: 'Golpe final' })
-        }
-        // Agrupar efectos en la misma franja temporal para que no se pisen las etiquetas
-        const franjas: { ini: number; fin: number; etiquetas: string[] }[] = []
-        for (const mf of marcasFx) {
-          const existente = franjas.find((g) => Math.abs(g.ini - mf.ini) < 0.8 && Math.abs(g.fin - mf.fin) < 0.8)
-          if (existente) existente.etiquetas.push(mf.etiqueta)
-          else franjas.push({ ini: mf.ini, fin: mf.fin, etiquetas: [mf.etiqueta] })
-        }
-        ctx.font = '500 10px "Bricolage Grotesque Variable", system-ui, sans-serif'
-        for (const fr of franjas) {
-          const fx0 = Math.max(0, X(fr.ini))
-          const fx1 = Math.min(ancho, X(fr.fin))
-          if (fx1 < 0 || fx0 > ancho || fx1 - fx0 < 3) continue
-          ctx.fillStyle = C.accent
-          ctx.globalAlpha = 0.22
-          rr(ctx, fx0, B_Y + B_H - 18, Math.max(6, fx1 - fx0), 14, 4)
-          ctx.fill()
-          ctx.globalAlpha = 0.9
-          const textoFx = ajustarTexto(ctx, [`FX: ${fr.etiquetas.join(' · ')}`, fr.etiquetas.join('+'), 'FX'], fx1 - fx0 - 8)
-          if (textoFx) ctx.fillText(textoFx, fx0 + 4, B_Y + B_H - 11)
-          ctx.globalAlpha = 1
-        }
-        ctx.font = '500 12px "Bricolage Grotesque Variable", system-ui, sans-serif'
-      }
       // cortes que has hecho en el resultado: línea roja con su ✕
       cuts.forEach((c, i) => {
         const tj = info.cortes_s?.[i]
@@ -781,6 +810,56 @@ export function Timeline(): JSX.Element {
       ctx.lineWidth = 1
     }
     ctx.restore()
+    // pista de efectos: una barra por efecto, cada una en su carril y con su color (más una leyenda para distinguirlos con poco zoom)
+    FX_HITS = []
+    if (MARCAS_FX.length) {
+      ctx.font = '600 10px "Bricolage Grotesque Variable", system-ui, sans-serif'
+      ctx.fillStyle = C.faint
+      ctx.fillText('Efectos', PADL, FX_Y + 11)
+      // leyenda: un punto de color por cada tipo de efecto activo
+      let lx = PADL + ctx.measureText('Efectos').width + 14
+      const vistos = new Set<string>()
+      for (const m of MARCAS_FX) {
+        if (vistos.has(m.etiqueta)) continue
+        vistos.add(m.etiqueta)
+        const w = ctx.measureText(m.etiqueta).width
+        if (lx + w + 16 > ancho - 8) break
+        ctx.fillStyle = colorFx(m.etiqueta)
+        ctx.beginPath()
+        ctx.arc(lx + 3.5, FX_Y + 7.5, 3.5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = C.soft
+        ctx.fillText(m.etiqueta, lx + 11, FX_Y + 11)
+        lx += w + 24
+      }
+      // guías de los carriles (una por carril)
+      const nCarriles = MARCAS_FX.reduce((mx, m) => Math.max(mx, m.carril + 1), 0)
+      ctx.globalAlpha = 0.045
+      ctx.fillStyle = C.ink
+      for (let c = 0; c < nCarriles; c++) ctx.fillRect(0, FX_Y + FX_CAB + c * FX_CARRIL, ancho, 14)
+      ctx.globalAlpha = 1
+      for (const m of MARCAS_FX) {
+        const y0 = FX_Y + FX_CAB + m.carril * FX_CARRIL
+        const x0 = Math.max(-2, X(m.ini))
+        const x1 = Math.min(ancho + 2, X(m.fin))
+        if (x1 < 0 || x0 > ancho) continue
+        const w = Math.max(6, x1 - x0)
+        ctx.globalAlpha = 0.95
+        ctx.fillStyle = colorFx(m.etiqueta)
+        rr(ctx, x0, y0, w, 14, 5)
+        ctx.fill()
+        ctx.globalAlpha = 1
+        const txt = ajustarTexto(ctx, [m.etiqueta, m.etiqueta.slice(0, 4) + '…'], w - 10)
+        if (txt) {
+          ctx.fillStyle = '#fff'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(txt, x0 + 5, y0 + 7.5)
+          ctx.textBaseline = 'alphabetic'
+        }
+        FX_HITS.push({ x0, x1: x0 + w, y0, y1: y0 + 14, texto: `${m.etiqueta} · ${m.zona === 'Entrada' ? 'efecto de entrada' : m.zona === 'Transición' ? 'transición a la acapela' : 'efecto de salida'}` })
+      }
+      ctx.font = '500 12px "Bricolage Grotesque Variable", system-ui, sans-serif'
+    }
     {
       const en = useStore.getState().idioma === 'en'
       titulo(ctx, C, ancho, B_Y - 15, en ? 'Your extended' : 'Tu extended', info ? `${en ? 'final exported mix · length' : 'el resultado que se exporta · dura'} ${fmt(info.duracion_s)}` : en ? 'final exported mix' : 'el resultado que se exporta', 'resultado', lista)
@@ -905,6 +984,9 @@ export function Timeline(): JSX.Element {
       return
     }
     if (h) {
+      if (h.tipo === 'intro' || h.tipo === 'introFin') abrirSeccion('intro')
+      else if (h.tipo === 'R') abrirSeccion('entrada')
+      else if (h.tipo === 'ac' || h.tipo === 'acFin') abrirSeccion('acapela')
       ev.currentTarget.setPointerCapture(ev.pointerId)
       const ref = h.tipo === 'R' ? e.song.start_s : h.tipo === 'intro' || h.tipo === 'introFin' ? (e.intro.fuente_s ?? e.intro.start_s) : (e.acapela.start_s ?? 0)
       arrastre.current = { tipo: h.tipo, grab: t - ref }
@@ -914,6 +996,8 @@ export function Timeline(): JSX.Element {
     }
     // clic en una pista: colocar el cursor de reproducción ahí (sin parar ni arrancar la música)
     if (y >= B_Y && y <= B_Y + B_H) {
+      const seg = preview.info?.segmentos?.find((s) => t >= s.ini && t <= s.fin)
+      if (seg) abrirSeccion(seg.tipo === 'cancion' ? 'entrada' : seg.tipo)
       audio.usar('resultado')
       audio.ir(Math.max(0, t))
     } else if (y >= A_Y && y <= A_Y + A_H) {
@@ -955,6 +1039,7 @@ export function Timeline(): JSX.Element {
       return
     }
     if (!d) {
+      ev.currentTarget.title = FX_HITS.find((f) => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1)?.texto ?? ''
       if (y < TOP) {
         setCursor(y < MINI_H ? 'pointer' : 'grab')
         return
@@ -1041,28 +1126,51 @@ export function Timeline(): JSX.Element {
     }
   }
 
-  function alRueda(ev: React.WheelEvent<HTMLCanvasElement>): void {
-    const sc = scRef.current
-    if (!sc) return
-    pausaSeguir.current = true
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
-      const r = ev.currentTarget.getBoundingClientRect()
-      const x = ev.clientX - r.left
-      const tBajo = (x + sc.scrollLeft - PADL) / pps
-      const nuevo = clamp(pps * Math.exp(-ev.deltaY * 0.012), fit, ZOOM_MAX)
-      const zDestino = nuevo <= fit * 1.001 ? fit : nuevo
-      setZoom(nuevo <= fit * 1.001 ? 0 : nuevo)
-      requestAnimationFrame(() => {
-        sc.scrollLeft = tBajo * zDestino + PADL - x
-      })
-    } else {
-      sc.scrollLeft += Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY
+  useEffect(() => {
+    const mo = new MutationObserver(() => {
+      cacheColores = null
+      sucio.current = true
+    })
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => mo.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const cv = cvRef.current
+    if (!cv) return
+    const onWheel = (ev: WheelEvent): void => {
+      const sc = scRef.current
+      if (!sc) return
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+        ev.preventDefault()
+        pausaSeguir.current = true
+        const { pps: actual, fit: minFit, setZoom: putZoom } = ruedaEst.current
+        const r = cv.getBoundingClientRect()
+        const x = ev.clientX - r.left
+        const tBajo = (x + sc.scrollLeft - PADL) / actual
+        const nuevo = clamp(actual * Math.exp(-ev.deltaY * 0.012), minFit, ZOOM_MAX)
+        const zDestino = nuevo <= minFit * 1.001 ? minFit : nuevo
+        putZoom(nuevo <= minFit * 1.001 ? 0 : nuevo)
+        requestAnimationFrame(() => {
+          sc.scrollLeft = tBajo * zDestino + PADL - x
+        })
+        return
+      }
+      const esHorizontal = ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)
+      if (!esHorizontal) return
+      if (sc.scrollWidth <= sc.clientWidth + 1) return
+      ev.preventDefault()
+      pausaSeguir.current = true
+      const delta = Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY
+      sc.scrollLeft += delta
     }
-  }
+    cv.addEventListener('wheel', onWheel, { passive: false })
+    return () => cv.removeEventListener('wheel', onWheel)
+  }, [])
 
   return (
     <div ref={wrapRef} className="relative w-full select-none">
-      <canvas ref={cvRef} style={{ width: W, height: TOTAL, cursor, display: 'block', touchAction: 'none' }} onPointerDown={alPulsar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar} onWheel={alRueda} />
+      <canvas ref={cvRef} style={{ width: W, height: TOTAL, cursor, display: 'block', touchAction: 'none' }} onPointerDown={alPulsar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar} />
       <div
         ref={scRef}
         className="overflow-x-auto overflow-y-hidden"

@@ -95,7 +95,22 @@ def cmd_open(a, prog):
         ff = (an.get("fase") or {}).get("final", 0)
         an["quick_hitter"] = sugerir_quick_hitter(sm, g, j0, an["n_bar"], max(0, d_bar), c_bar, np.asarray(an["activo"]), ff)
         project.escribir_json(project.ruta(proj, "analisis.json"), an)
-    return dict(analisis=an, edicion=normalizar_edicion(ed) if ed else None, fx_presets=PRESETS,
+    if an is not None and "genero" not in an:
+        from .dsp import detectar_genero
+
+        F_arr = np.asarray(an["F"]) if an.get("F") is not None else None
+        gen = detectar_genero(S, an["grid"], F_arr, an.get("genre", ""))
+        an["genero"] = gen
+        project.escribir_json(project.ruta(proj, "analisis.json"), an)
+        meta = project.leer_json(project.ruta(proj, "proyecto.json")) or {}
+        meta["genero"], meta["genero_clave"] = gen["etiqueta"], gen["clave"]
+        project.escribir_json(project.ruta(proj, "proyecto.json"), meta)
+    fx_presets = dict(PRESETS)
+    if an is not None:
+        from .fx import sugerir_para_genero
+
+        fx_presets["auto"] = sugerir_para_genero(an.get("genero"))
+    return dict(analisis=an, edicion=normalizar_edicion(ed) if ed else None, fx_presets=fx_presets,
                 sugerencia=normalizar_edicion(sug) if sug else None,
                 picos=pic,
                 proyecto=project.leer_json(project.ruta(proj, "proyecto.json")))

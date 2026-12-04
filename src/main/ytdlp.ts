@@ -56,7 +56,7 @@ function ejecutar(args: string[], signal?: AbortSignal, timeoutMs = 90_000): Pro
     proc.on('close', (code) => {
       clearTimeout(timer)
       if (signal?.aborted) return reject(new Error('Cancelado'))
-      if (expiro) return reject(new Error('La búsqueda en YouTube tardó demasiado'))
+      if (expiro) return reject(new Error('La búsqueda de la canción tardó demasiado'))
       if (code !== 0) {
         const msg = errTrozos.join('').trim() || `yt-dlp terminó con código ${code}`
         return reject(new Error(msg.slice(-300)))

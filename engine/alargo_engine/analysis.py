@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from . import dsp, portada, project, separate
+from . import dsp, fx as efectos, portada, project, separate
 from .common import SR, models_dir, run_ffmpeg
 from .render import EDICION_BASE, normalizar_edicion
 
@@ -150,12 +150,15 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
 
     melodias = dsp.candidatos_melodia(S["other"] + S["bass"], grid, j0, n_bar, F, fase_ini)
     key_musical, camelot = dsp.detectar_tonalidad(S["other"] + S["bass"])
+    genero_info = dsp.detectar_genero(S, grid, F, extras.get("genre", ""))
     d_bar, R, info_in = cands[0]
     quick_hitter = dsp.sugerir_quick_hitter(Sm, grid, j0, n_bar, d_bar, c_bar, activo, fase_fin)
+    prog_intro = {"on": True, "primera": "drums_bass"} if genero_info["clave"] in ("club", "edm", "dnb") else {"on": False, "primera": "drums"}
     sug = dict(
-        intro=dict(start_s=dsp.t_compas(grid, j0 + d_bar)),
+        intro=dict(start_s=dsp.t_compas(grid, j0 + d_bar), progresiva=prog_intro),
         song=dict(start_s=R),
         acapela=dict(enabled=c_bar is not None, start_s=None if c_bar is None else dsp.t_compas(grid, j0 + c_bar)),
+        fx=efectos.sugerir_para_genero(genero_info),
     )
     sug = normalizar_edicion(sug)
     if c_bar is None:
@@ -167,7 +170,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
 
     an = dict(
         version=1, titulo=titulo, artista=artista, duracion_s=round(dur, 3), bpm=round(60 / grid["T"], 2),
-        key=key_musical, camelot=camelot, album=extras.get("album", ""), genre=extras.get("genre", ""), date=extras.get("date", ""),
+        key=key_musical, camelot=camelot, genero=genero_info, album=extras.get("album", ""), genre=extras.get("genre", ""), date=extras.get("date", ""),
         grid=dict(T=grid["T"], t0=grid["t0"], fiables=round(grid["fiables"], 3), desv_ms=round(grid["desv_ms"], 1),
                   ajuste_bateria_ms=grid.get("ajuste_bateria_ms")),
         j0=j0, n_bar=n_bar, F=np.round(F, 2).tolist(), activo=[bool(a) for a in activo],
@@ -195,7 +198,7 @@ def analizar(proj, entrada, calidad, prog, pistas_listas=None, titulo_fijo=None,
     project.escribir_json(project.ruta(proj, "sugerencia.json"), sug)
     meta = dict(id=os.path.basename(os.path.abspath(proj)), titulo=titulo, artista=artista, archivo=entrada,
                 creado=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), calidad=calidad, duracion_s=an["duracion_s"], bpm=an["bpm"],
-                key=key_musical, camelot=camelot,
+                key=key_musical, camelot=camelot, genero=genero_info["etiqueta"], genero_clave=genero_info["clave"],
                 estado="listo", portada=bool(tiene_portada), segundos_analisis=round(time.time() - t_ini))
     project.escribir_json(project.ruta(proj, "proyecto.json"), meta)
     shutil.rmtree(trabajo, ignore_errors=True)

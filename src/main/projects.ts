@@ -15,6 +15,10 @@ export type Proyecto = {
   calidad: 'alta' | 'rapida'
   duracion_s?: number
   bpm?: number
+  key?: string
+  camelot?: string
+  genero?: string
+  genero_clave?: string
   portada?: boolean
   color?: string
   estado: 'en_cola' | 'analizando' | 'listo' | 'error'

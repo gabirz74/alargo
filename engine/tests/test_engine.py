@@ -170,9 +170,18 @@ class Efectos(unittest.TestCase):
         self.assertGreater(len(con), len(sin))             # eco y reverb alargan el final
         self.assertTrue(np.isfinite(con).all())
         self.assertGreater(info["cola_efectos_s"], 1.0)
-        # el filtro de intro oscurece los agudos al principio
+        # Los presets DJ no apagan ni bajan el arranque de la intro para permitir mezclar encima desde el compás 1
+        for nombre in ("suave", "club", "urbano", "organico", "intenso", "epico"):
+            fi = fx.PRESETS[nombre]["intro"]
+            self.assertFalse(fi["filtro"]["on"], nombre)
+            self.assertFalse(fi["crescendo"]["on"], nombre)
+        rms_ini_sin = float(np.sqrt(np.mean(sin[: 2 * SR] ** 2)))
+        rms_ini_con = float(np.sqrt(np.mean(con[: 2 * SR] ** 2)))
+        self.assertGreaterEqual(rms_ini_con, rms_ini_sin * 0.9)
+        # Cuando el usuario activa explícitamente el filtro LP, sí oscurece los agudos iniciales
+        con_lp, _ = render.render(S, an, edicion(fx=dict(intro=dict(filtro=dict(on=True, tipo="lp", desde_hz=450, compases=4)))))
         a = np.abs(np.fft.rfft(sin[SR:2 * SR, 0]))
-        b = np.abs(np.fft.rfft(con[SR:2 * SR, 0]))
+        b = np.abs(np.fft.rfft(con_lp[SR:2 * SR, 0]))
         hf = slice(int(4000 * 1.0), int(12000 * 1.0))
         self.assertLessEqual(b[hf].sum(), a[hf].sum() + 1e-6)
 
@@ -688,10 +697,6 @@ class RegresionesV204(unittest.TestCase):
                 self.assertEqual(pv["original"]["n"], 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 
 
 
@@ -724,3 +729,152 @@ class ConflictosV210(unittest.TestCase):
         for k in ("bateria", "bajo", "melodia", "voz"):
             ed["intro"]["capas"][k]["on"] = False
         self.assertFalse(render.normalizar_edicion(ed)["intro"]["capas"]["on"])
+
+
+class MejorasV230(unittest.TestCase):
+    def test_detectar_genero_y_tag_id3(self):
+        S, an = sintetico(40.0)
+        # 120 BPM con bombo en cada tiempo -> club/house
+        gen = dsp.detectar_genero(S, an["grid"])
+        self.assertEqual(gen["clave"], "club")
+        self.assertEqual(gen["preset_fx"], "club")
+        for campo in ("clave", "etiqueta", "etiqueta_en", "preset_fx", "energia", "confianza"):
+            self.assertIn(campo, gen)
+
+        # Con sinte brillante agudo + pegada -> edm
+        t = np.arange(len(S["original"]), dtype=np.float32) / SR
+        S_edm = dict(S)
+        sinte = (0.35 * np.sin(2 * np.pi * 3800 * t)).astype(np.float32)
+        S_edm["other"] = np.stack([sinte, sinte], 1)
+        S_edm["original"] = S["drums"] + S["bass"] + S_edm["other"]
+        gen_edm = dsp.detectar_genero(S_edm, dict(T=60.0 / 128.0, t0=0.0))
+        self.assertEqual(gen_edm["clave"], "edm")
+
+        # 96 BPM + tag ID3 Reggaeton -> urbano
+        grid_urb = dict(T=60.0 / 96.0, t0=0.0)
+        gen_reg = dsp.detectar_genero(S, grid_urb, tag_genre="Reggaeton / Latin")
+        self.assertEqual(gen_reg["clave"], "reggaeton")
+        self.assertEqual(gen_reg["preset_fx"], "urbano")
+
+        # Tag Rock/Indie -> organico
+        gen_ac = dsp.detectar_genero(S, dict(T=60.0 / 116.0, t0=0.0), tag_genre="Acoustic Rock")
+        self.assertEqual(gen_ac["clave"], "acustico")
+        self.assertEqual(gen_ac["preset_fx"], "organico")
+
+    def test_fx_nuevos_y_tonalidad(self):
+        from alargo_engine import fx
+
+        self.assertAlmostEqual(fx.tonica_hz("Am"), 55.0, places=2)
+        f_hi = fx.tonica_hz("C", octava_grave=False)
+        self.assertTrue(220.0 <= f_hi <= 440.0)
+
+        t = np.arange(SR, dtype=np.float32) / SR
+        v = np.stack([0.3 * np.sin(2 * np.pi * 440 * t)] * 2, 1).astype(np.float32)
+        rev = fx.voz_reversa(v, pico=0.4, dur_s=0.8)
+        self.assertEqual(rev.shape, (int(round(0.8 * SR)), 2))
+        self.assertGreater(float(np.abs(rev[-2000:]).max()), float(np.abs(rev[:2000]).max()))
+        self.assertEqual(float(np.abs(fx.voz_reversa(np.zeros_like(v))).max()), 0.0)
+
+        w_in, w_cola = fx.washout(v, 0.5, division=0.5, mezcla_db=-6)
+        self.assertEqual(w_in.shape, v.shape)
+        self.assertGreater(len(w_cola), 0)
+        self.assertGreater(float(np.abs(w_cola).max()), 1e-4)
+
+        sp = fx.spinback(v)
+        self.assertEqual(sp.shape, v.shape)
+        self.assertTrue(np.all(np.isfinite(sp)))
+
+        dl = fx.downlifter(int(1.2 * SR), 0.35, tonica=55.0)
+        self.assertEqual(dl.shape, (int(1.2 * SR), 2))
+        self.assertGreater(float(np.abs(dl).max()), 0.05)
+
+        inst = np.ones((SR, 2), dtype=np.float32) * 0.5
+        voz_mitad = np.zeros((SR, 2), dtype=np.float32)
+        voz_mitad[: SR // 2] = 0.4
+        ducked = fx.duck_por_voz(inst, voz_mitad, reduccion_db=-6.0)
+        self.assertLess(float(np.abs(ducked[SR // 4]).mean()), float(np.abs(ducked[3 * SR // 4]).mean()))
+
+        swept = fx.barrido_filtro(v, 350.0, 8000.0, "lp", q=1.8)
+        self.assertEqual(swept.shape, v.shape)
+        self.assertTrue(np.all(np.isfinite(swept)))
+
+    def test_sugerir_para_genero_spinback_conflictos_y_render(self):
+        from alargo_engine import fx
+
+        suave_club = fx.sugerir_para_genero({"preset_fx": "club", "energia": 0.2})
+        self.assertEqual(suave_club["preset"], "club")
+        self.assertLess(suave_club["intro"]["impacto"]["nivel_db"], fx.PRESETS["club"]["intro"]["impacto"]["nivel_db"])
+
+        # Conflictos con spinback
+        ed_conf = render.normalizar_edicion({})
+        ed_conf["intro"]["enlace"]["tipo"] = "solapar"
+        ed_conf["fx"]["intro"]["spinback"]["on"] = True
+        self.assertFalse(render.normalizar_edicion(ed_conf)["fx"]["intro"]["spinback"]["on"])
+
+        ed_sp = render.normalizar_edicion({})
+        ed_sp["fx"]["intro"]["corte"]["on"] = True
+        ed_sp["fx"]["intro"]["spinback"]["on"] = True
+        ed_sp["fx"]["transicion"]["freno"]["on"] = True
+        ed_sp["fx"]["transicion"]["spinback"]["on"] = True
+        ed_sp["fx"]["salida"]["corte_ritmico"]["on"] = True
+        ed_sp["fx"]["salida"]["spinback"]["on"] = True
+        res = render.normalizar_edicion(ed_sp)
+        self.assertFalse(res["fx"]["intro"]["spinback"]["on"])
+        self.assertFalse(res["fx"]["transicion"]["spinback"]["on"])
+        self.assertFalse(res["fx"]["salida"]["spinback"]["on"])
+
+        # Render completo con los FX nuevos activos + spinback en zonas limpias
+        S, an = sintetico(80.0)
+        an["key"], an["camelot"] = "Am", "8A"
+        ed = edicion(
+            fx=dict(
+                preset="club",
+                intro=dict(
+                    voz_reversa=dict(on=True, nivel_db=-6),
+                    downlifter=dict(on=True, compases=2, nivel_db=-12),
+                    spinback=dict(on=True, tiempos=1),
+                ),
+                transicion=dict(
+                    washout=dict(on=True, compases=2, nivel_db=-6),
+                    voz_reversa=dict(on=True, nivel_db=-6),
+                    downlifter=dict(on=True, compases=1, nivel_db=-12),
+                    spinback=dict(on=True, tiempos=1),
+                ),
+                salida=dict(
+                    eco=dict(on=True, division=0.75, mezcla_db=-8, ping_pong=True),
+                    reverb=dict(on=True, seg=2.0, mezcla=0.3),
+                    spinback=dict(on=True, tiempos=1),
+                ),
+            )
+        )
+        out, info = render.render(S, an, ed)
+        self.assertGreater(len(out), SR * 10)
+        self.assertTrue(np.all(np.isfinite(out)))
+        self.assertEqual([s["tipo"] for s in info["segmentos"]], ["intro", "cancion", "acapela"])
+
+    def test_server_open_backfill_genero_y_preset_auto(self):
+        from unittest import mock
+        from alargo_engine import common, project, server
+
+        S, an = sintetico(60.0)
+        an["key"], an["camelot"] = "Am", "8A"
+        an["quick_hitter"] = None
+        an["activo"] = [True] * an["n_bar"]
+        an["genre"] = "House Club"
+        with tempfile.TemporaryDirectory() as d:
+            project.escribir_json(project.ruta(d, "proyecto.json"), {"id": "p1", "titulo": "Club", "artista": "DJ"})
+            project.escribir_json(project.ruta(d, "analisis.json"), an)
+            project.escribir_json(project.ruta(d, "edicion.json"), edicion())
+            project.escribir_json(project.ruta(d, "sugerencia.json"), edicion())
+            project.escribir_json(project.ruta(d, "picos.json"), {"pps": 100, "n": 0, "escala": 1.0, "bandas": {}})
+            with mock.patch("alargo_engine.project.cargar", return_value=(S, dict(an))):
+                res = server.cmd_open({"proyecto": d}, common.Progress(1))
+            self.assertIn("genero", res["analisis"])
+            self.assertEqual(res["analisis"]["genero"]["clave"], "club")
+            self.assertEqual(res["proyecto"]["genero_clave"], "club")
+            self.assertIn("auto", res["fx_presets"])
+            self.assertEqual(res["fx_presets"]["auto"]["preset"], "club")
+
+
+if __name__ == "__main__":
+    unittest.main()

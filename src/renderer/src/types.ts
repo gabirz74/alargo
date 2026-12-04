@@ -17,22 +17,29 @@ export type Efectos = {
     sirena: { on: boolean; compases: number; nivel_db: number }
     caida_graves: { on: boolean; nivel_db: number }
     freno: { on: boolean; tiempos: number }
+    spinback?: { on: boolean; tiempos: number }
     tartamudeo: { on: boolean; tiempos: number; division: number }
     bombeo: { on: boolean; profundidad: number }
     bombo: { on: boolean; nivel_db: number }
     crescendo: { on: boolean; desde_db: number }
+    voz_reversa?: { on: boolean; nivel_db: number }
+    downlifter?: { on: boolean; compases: number; nivel_db: number }
   }
   transicion: {
     filtro: { on: boolean; hasta_hz: number; compases: number }
+    washout?: { on: boolean; compases: number; nivel_db: number }
     riser: { on: boolean; compases: number; nivel_db: number }
     platillo_inv: { on: boolean; tiempos: number; nivel_db: number }
     sirena: { on: boolean; compases: number; nivel_db: number }
     redoble: { on: boolean; tiempos: number; nivel_db: number }
+    voz_reversa?: { on: boolean; nivel_db: number }
     silencio: { on: boolean; tiempos: number }
     freno: { on: boolean; tiempos: number }
+    spinback?: { on: boolean; tiempos: number }
     tartamudeo: { on: boolean; tiempos: number; division: number }
     eco: { on: boolean; division: number; mezcla_db: number; ping_pong?: boolean }
     impacto: { on: boolean; nivel_db: number }
+    downlifter?: { on: boolean; compases: number; nivel_db: number }
     caida_graves: { on: boolean; nivel_db: number }
   }
   salida: {
@@ -42,6 +49,7 @@ export type Efectos = {
     bateria: { on: boolean; nivel_db: number }
     corte_ritmico: { on: boolean; compases: number; division: number }
     freno: { on: boolean; tiempos: number }
+    spinback?: { on: boolean; tiempos: number }
     impacto_final: { on: boolean; nivel_db: number }
   }
 }
@@ -104,6 +112,15 @@ export type Edicion = {
 export type PicosCrudos = { pps: number; n: number; escala: number; datos: string }
 export type Picos = { pps: number; n: number; escala: number; datos: Int8Array; ini?: number }
 
+export type GeneroInfo = {
+  clave: string
+  etiqueta: string
+  etiqueta_en: string
+  preset_fx: string
+  energia: number
+  confianza: number
+}
+
 export type Analisis = {
   titulo: string
   artista: string
@@ -114,6 +131,7 @@ export type Analisis = {
   album?: string
   genre?: string
   date?: string
+  genero?: GeneroInfo
   grid: { T: number; t0: number; shift_s?: number; fiables: number; desv_ms: number }
   j0: number
   n_bar: number
@@ -141,6 +159,8 @@ export type Proyecto = {
   bpm?: number
   key?: string
   camelot?: string
+  genero?: string
+  genero_clave?: string
   estado: 'en_cola' | 'analizando' | 'listo' | 'error'
   error?: string
   progreso?: number

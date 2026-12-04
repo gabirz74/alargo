@@ -1,4 +1,4 @@
-import type { Analisis, Edicion, Picos, PicosCrudos, VuDatos } from './types'
+import type { Analisis, Edicion, Efectos, Picos, PicosCrudos, VuDatos } from './types'
 
 export function decodificarPicos(p: PicosCrudos): Picos {
   const bin = atob(p.datos)
@@ -109,4 +109,34 @@ export function rangoQuickHitter(ed: Edicion, an: Analisis): { ini_s: number; fi
 export function esQuickHitter(ed: Edicion, an: Analisis): boolean {
   const iniObj = inicioQuickHitter(ed, an)
   return (ed.cortes ?? []).some((c) => Math.abs(c.ini_s - iniObj) < 0.6 && c.fin_s - c.ini_s > 4)
+}
+
+export const PRESETS_FX_ORDEN = ['auto', 'suave', 'club', 'urbano', 'organico', 'intenso', 'epico', 'ninguno'] as const
+
+export const NOMBRES_PRESET_FX: Record<string, [string, string]> = {
+  auto: ['Auto (IA)', 'Auto (AI)'],
+  suave: ['Suave', 'Soft'],
+  club: ['Club / House', 'Club / House'],
+  urbano: ['Urbano', 'Urban'],
+  organico: ['Orgánico', 'Organic'],
+  intenso: ['Intenso', 'Intense'],
+  epico: ['Épico', 'Epic'],
+  ninguno: ['Sin efectos', 'None'],
+  personalizado: ['Personalizados', 'Custom'],
+}
+
+/** Clona un preset de efectos asegurando que existan las subestructuras nuevas (compatibilidad con presets guardados). */
+export function clonarFx(rawFx: Efectos): Efectos {
+  const fx = JSON.parse(JSON.stringify(rawFx)) as Efectos
+  fx.intro.voz_reversa ??= { on: false, nivel_db: -6 }
+  fx.intro.downlifter ??= { on: false, compases: 2, nivel_db: -12 }
+  fx.intro.spinback ??= { on: false, tiempos: 1 }
+  fx.transicion.washout ??= { on: false, compases: 2, nivel_db: -5 }
+  fx.transicion.voz_reversa ??= { on: false, nivel_db: -6 }
+  fx.transicion.spinback ??= { on: false, tiempos: 1 }
+  fx.transicion.downlifter ??= { on: false, compases: 1, nivel_db: -13 }
+  if (fx.transicion.eco && fx.transicion.eco.ping_pong === undefined) fx.transicion.eco.ping_pong = true
+  if (fx.salida.eco && fx.salida.eco.ping_pong === undefined) fx.salida.eco.ping_pong = true
+  fx.salida.spinback ??= { on: false, tiempos: 1 }
+  return fx
 }

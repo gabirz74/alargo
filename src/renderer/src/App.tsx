@@ -11,7 +11,10 @@ function Avisos(): JSX.Element {
   const quitarAviso = useStore((s) => s.quitarAviso)
   const tr = useTr()
   return (
-    <div className="pointer-events-none fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
+    <div
+      className="pointer-events-none fixed right-5 top-[72px] z-50 flex flex-col items-end gap-2"
+      aria-live="polite"
+    >
       {avisos.map((a) => (
         <div key={a.id} className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-graphite py-2.5 pl-4 pr-3 text-[13px] text-bg shadow-lg">
           <Icono n={a.tipo === 'ok' ? 'ok' : a.tipo === 'error' ? 'aviso' : 'nota'} size={16} />

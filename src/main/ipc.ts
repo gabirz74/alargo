@@ -350,7 +350,7 @@ export function registrarIpc(): void {
       const id = parsearEnlaceSpotify(enlace)
 
       // 2. Metadatos desde Spotify
-      aviso({ fase: 'buscando', mensaje: 'Buscando la canción en Spotify…' })
+      aviso({ fase: 'buscando', mensaje: 'Buscando la canción para descargarla…' })
       const pista = await metadatosSpotify(id, ctrl.signal)
 
       // 3. Buscar la mejor coincidencia en YouTube (o usar la elegida manualmente)
@@ -358,7 +358,7 @@ export function registrarIpc(): void {
       let ytNombre = ''
       if (!ytUrl) {
         for (const q of consultas(pista)) {
-          aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» en YouTube…` })
+          aviso({ fase: 'buscando', mensaje: `Buscando «${pista.titulo}» para descargarla…` })
           const resultados = await buscarEnYoutube(q, 8, ctrl.signal)
           const mejor = ordenarCandidatos(resultados, pista)[0]
           if (mejor) {
@@ -368,7 +368,7 @@ export function registrarIpc(): void {
           }
         }
       }
-      if (!ytUrl) throw new Error('No se encontró una coincidencia fiable de esta canción en YouTube.')
+      if (!ytUrl) throw new Error('No se encontró una coincidencia fiable para descargar esta canción.')
 
       // 4. Descargar a un directorio temporal del sistema
       dirTmp = join(tmpdir(), `alargo-spotify-${randomBytes(4).toString('hex')}`)

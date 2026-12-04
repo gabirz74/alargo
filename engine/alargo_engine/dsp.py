@@ -517,3 +517,149 @@ def detectar_tonalidad(x):
         if cn > mejor_corr:
             mejor_corr, mejor = cn, _MIN_KEYS[i]
     return mejor
+
+
+_GENEROS = {
+    "reggaeton": ("Urbano / Reggaetón", "Urban / Reggaeton", "urbano"),
+    "club": ("Club / House", "Club / House", "club"),
+    "edm": ("EDM / Festival", "EDM / Dance", "epico"),
+    "trap": ("Hip-Hop / Trap", "Hip-Hop / Trap", "urbano"),
+    "dnb": ("Drum & Bass", "Drum & Bass", "club"),
+    "pop": ("Pop / Comercial", "Pop / Pop-Dance", "suave"),
+    "acustico": ("Acústico / Rock", "Acoustic / Rock", "organico"),
+}
+
+_TAG_PATRONES = (
+    ("reggaeton", ("reggaeton", "reggaetón", "dembow", "perreo", "latin urban", "urbano")),
+    ("dnb", ("drum & bass", "drum and bass", "dnb", "jungle", "liquid funk")),
+    ("trap", ("trap", "hip hop", "hip-hop", "rap", "drill", "boom bap", "r&b", "rnb")),
+    ("club", ("house", "tech house", "deep house", "afro house", "techno", "minimal", "garage", "club")),
+    ("edm", ("edm", "big room", "festival", "progressive", "electro", "future rave", "trance", "hardstyle")),
+    ("acustico", ("rock", "indie", "acoustic", "acústic", "folk", "punk", "metal", "jazz", "blues", "flamenco")),
+    ("pop", ("pop", "dance", "synthpop", "disco", "funk")),
+)
+
+
+def _ventana_energia(S, grid, F, max_seg=24.0):
+    """Elige un tramo de hasta `max_seg` s representativo del cuerpo musical (máxima energía instrumental)."""
+    n_tot = len(S["original"])
+    n_win = min(n_tot, int(max_seg * SR))
+    if n_win < SR * 2:
+        return 0, n_tot
+    if F is not None and len(F) >= 6:
+        t4 = 4.0 * float(grid["T"])
+        t0 = float(grid["t0"])
+        best_b = int(np.argmax(F[1:-1, 1])) + 1 if len(F) > 3 else int(np.argmax(F[:, 1]))
+        c = max(0.0, t0 + best_b * t4 - max_seg * 0.35)
+        a = min(max(0, int(c * SR)), max(0, n_tot - n_win))
+        return a, a + n_win
+    a = max(0, (n_tot - n_win) // 2)
+    return a, a + n_win
+
+
+def detectar_genero(S, grid, F=None, tag_genre=""):
+    """Clasifica el estilo DJ del tema combinando rasgos de los stems ya separados, BPM y etiqueta ID3."""
+    from scipy.signal import butter, sosfilt
+
+    T = max(float((grid or {}).get("T") or 0.5), 0.15)
+    t0 = float((grid or {}).get("t0") or 0.0)
+    bpm = 60.0 / T
+    a, b = _ventana_energia(S, grid, F)
+    if b - a < SR * 2:
+        et_es, et_en, pr = _GENEROS["pop"]
+        return dict(clave="pop", etiqueta=et_es, etiqueta_en=et_en, preset_fx=pr, energia=0.5, confianza=0.25)
+
+    def _mono(k):
+        x = S[k][a:b]
+        return x.mean(1) if x.ndim == 2 else np.asarray(x, dtype=np.float32)
+
+    dr, bs, ot, vz = _mono("drums"), _mono("bass"), _mono("other"), _mono("voz")
+    rms_all = float(np.sqrt(np.mean((_mono("original")) ** 2))) + 1e-6
+    energia = float(np.clip((20 * np.log10(rms_all) + 28.0) / 18.0, 0.05, 1.0))
+
+    # 1. Subgraves (<90 Hz vs <240 Hz) + brillo en armonías (>2.4 kHz)
+    low_sig = bs + dr
+    spec_l = np.abs(np.fft.rfft(low_sig[: min(len(low_sig), 16 * SR)])) ** 2
+    freqs_l = np.fft.rfftfreq(min(len(low_sig), 16 * SR), 1.0 / SR)
+    e_sub = float(spec_l[(freqs_l >= 28) & (freqs_l < 90)].sum())
+    e_low = float(spec_l[(freqs_l >= 28) & (freqs_l < 240)].sum()) + 1e-9
+    sub_ratio = float(np.clip(e_sub / e_low, 0.0, 1.0))
+
+    spec_o = np.abs(np.fft.rfft(ot[: min(len(ot), 16 * SR)])) ** 2
+    freqs_o = np.fft.rfftfreq(min(len(ot), 16 * SR), 1.0 / SR)
+    e_mid_o = float(spec_o[(freqs_o >= 220) & (freqs_o < 2400)].sum()) + 1e-9
+    e_hi_o = float(spec_o[(freqs_o >= 2400) & (freqs_o < 12000)].sum())
+    brillo = float(np.clip(e_hi_o / (e_mid_o + e_hi_o), 0.0, 1.0))
+
+    # 2. Patrón rítmico en la batería: bombo a tierra (four-on-the-floor) vs síncopa dembow/trap
+    sos_kick = butter(2, 160 / (SR / 2), btype="low", output="sos")
+    sos_snare = butter(2, [220 / (SR / 2), 3800 / (SR / 2)], btype="band", output="sos")
+    dr_k = np.abs(sosfilt(sos_kick, dr))
+    dr_s = np.abs(sosfilt(sos_snare, dr))
+    win_hit = max(64, int(0.045 * SR))
+
+    def _med_pos(sig, offset_beats):
+        vals = []
+        t_cur = t0
+        t_start, t_end = a / SR, b / SR
+        while t_cur < t_end - 0.1:
+            tc = t_cur + offset_beats * T
+            if tc >= t_start + 0.05 and tc <= t_end - 0.05:
+                i = int((tc - t_start) * SR)
+                i0, i1 = max(0, i - win_hit // 2), min(len(sig), i + win_hit // 2)
+                if i1 > i0:
+                    vals.append(float(np.mean(sig[i0:i1])))
+            t_cur += T
+        return np.asarray(vals, dtype=np.float32) if vals else np.zeros(1, dtype=np.float32)
+
+    on_k = _med_pos(dr_k, 0.0)
+    off_k = _med_pos(dr_k, 0.5)
+    med_on = float(np.median(on_k)) + 1e-7
+    med_off = float(np.median(off_k)) + 1e-7
+    four_score = float(np.clip(med_on / (med_on + med_off), 0.0, 1.0))
+    kick_consist = float((on_k > 0.45 * med_on).mean())
+
+    sn_dembow = float(np.median(_med_pos(dr_s, 0.75))) + float(np.median(_med_pos(dr_s, 0.375))) * 0.5
+    sn_recto = float(np.median(_med_pos(dr_s, 0.0))) + 1e-7
+    dembow_ratio = float(np.clip(sn_dembow / (sn_dembow + sn_recto), 0.0, 1.0))
+
+    crest = float(np.percentile(np.abs(dr + ot), 99.0) / (np.sqrt(np.mean((dr + ot) ** 2)) + 1e-6))
+    voz_ratio = float(np.sqrt(np.mean(vz ** 2)) / (rms_all + 1e-6))
+
+    scores = {k: 0.0 for k in _GENEROS}
+    # Reglas BPM + perfil de stems
+    if 80 <= bpm <= 112:
+        scores["reggaeton"] += 2.2 + 1.6 * sub_ratio + 1.3 * dembow_ratio + 0.8 * min(1.0, voz_ratio)
+        scores["trap"] += 0.9 + 1.1 * sub_ratio + (1.0 - kick_consist) * 1.2
+        scores["pop"] += 1.0 + (1.0 - sub_ratio) * 0.9
+        scores["acustico"] += 0.8 + max(0.0, (crest - 5.5) / 4.0) * 1.4 + (1.0 - sub_ratio) * 1.0
+    elif 62 <= bpm < 80:
+        scores["trap"] += 2.4 + 1.4 * sub_ratio + (1.0 - four_score) * 0.8
+        scores["acustico"] += 1.2 + (1.0 - sub_ratio) * 1.4
+        scores["pop"] += 0.9 + voz_ratio * 0.8
+    elif 114 <= bpm <= 136:
+        scores["club"] += 1.9 + 1.8 * four_score * kick_consist + 0.8 * sub_ratio
+        scores["edm"] += 0.9 + 1.1 * energia + 1.7 * brillo + 0.8 * four_score
+        scores["pop"] += 1.4 + 1.1 * min(1.0, voz_ratio) + (1.0 - brillo) * 0.4
+        scores["acustico"] += 0.5 + max(0.0, (crest - 6.0) / 3.5) * 1.6 + (1.0 - sub_ratio) * 1.3
+    elif 136 < bpm <= 156:
+        scores["edm"] += 1.9 + 1.4 * energia + 1.2 * four_score
+        scores["trap"] += 1.8 + 1.3 * sub_ratio + (1.0 - kick_consist) * 1.3
+        scores["acustico"] += 0.7 + (1.0 - sub_ratio) * 1.3
+    else:
+        scores["dnb"] += 2.5 + 1.1 * energia + 0.8 * sub_ratio
+        scores["trap"] += 1.3 + 0.9 * sub_ratio
+        scores["edm"] += 0.9 + energia
+
+    # Confirmación por etiqueta ID3 (si existe y coincide)
+    tag = (tag_genre or "").lower().strip()
+    for clave, kws in _TAG_PATRONES:
+        if any(kw in tag for kw in kws):
+            scores[clave] += 2.6
+
+    ordenadas = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    clave, top = ordenadas[0]
+    seg = ordenadas[1][1] if len(ordenadas) > 1 else 0.0
+    conf = float(np.clip(0.45 + (top - seg) / 3.0, 0.35, 0.98))
+    et_es, et_en, pr = _GENEROS[clave]
+    return dict(clave=clave, etiqueta=et_es, etiqueta_en=et_en, preset_fx=pr, energia=round(energia, 2), confianza=round(conf, 2))

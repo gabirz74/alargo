@@ -187,16 +187,16 @@ def resolver_conflictos(ed):
     fi, ft, fs = fx.get("intro"), fx.get("transicion"), fx.get("salida")
     if fi:
         if it["enlace"]["tipo"] == "solapar":
-            for k in ("corte", "freno"):
+            for k in ("corte", "freno", "spinback"):
                 if k in fi:
                     fi[k]["on"] = False
-        _solo_uno(fi, ("corte", "freno", "tartamudeo"))
+        _solo_uno(fi, ("corte", "freno", "spinback", "tartamudeo"))
         if it.get("progresiva", {}).get("on") and it["progresiva"].get("primera") == "filtro" and "filtro" in fi:
             fi["filtro"]["on"] = False
     if ft:
-        _solo_uno(ft, ("silencio", "freno", "tartamudeo"))
+        _solo_uno(ft, ("silencio", "freno", "spinback", "tartamudeo"))
     if fs:
-        _solo_uno(fs, ("corte_ritmico", "freno"))
+        _solo_uno(fs, ("corte_ritmico", "freno", "spinback"))
     return ed
 
 
@@ -261,6 +261,8 @@ def render(S, an, ed):
     F = np.asarray(an["F"]) if an.get("F") is not None else None
     original = S["original"]
     dur = len(original) / SR
+    tonica_sub = efectos.tonica_hz(an.get("key"), True)
+    tonica_sirena = efectos.tonica_hz(an.get("key"), False)
     xf = max(2, int(ed["crossfade_ms"] / 1000 * SR))
     xf_s = xf / SR
     it, ac, so = ed["intro"], ed["acapela"], ed["song"]
@@ -409,6 +411,9 @@ def render(S, an, ed):
         if fxi["freno"]["on"]:
             m = min(nL, int(fxi["freno"]["tiempos"] * T * SR))
             intro[nL - m:nL] = efectos.freno(intro[nL - m:nL])
+        if fxi.get("spinback", {}).get("on"):
+            m = min(nL, int(fxi["spinback"]["tiempos"] * T * SR))
+            intro[nL - m:nL] = efectos.spinback(intro[nL - m:nL])
         if fxi["corte"]["on"]:
             m = min(nL, int(fxi["corte"]["tiempos"] * T * SR))
             r = int(0.012 * SR)
@@ -488,6 +493,7 @@ def render(S, an, ed):
                 out[a:a + m] += y[:m]
 
         if i_hit < len(out):
+            voz_ent = corte(S["voz"], R, R + 3.0)
             if fxi["riser"]["on"]:
                 n_r = min(i_hit, int(fxi["riser"]["compases"] * T4 * SR))
                 ref = out[max(0, i_hit - 4 * SR):i_hit]
@@ -495,17 +501,28 @@ def render(S, an, ed):
                 sumar(i_hit - n_r, efectos.ruido_riser(n_r, rms * efectos._db(fxi["riser"]["nivel_db"])))
             if fxi["sirena"]["on"]:
                 n_s2 = min(i_hit, int(fxi["sirena"]["compases"] * T4 * SR))
-                sumar(i_hit - n_s2, efectos.sirena(n_s2, pico_ref * efectos._db(fxi["sirena"]["nivel_db"])))
+                sumar(i_hit - n_s2, efectos.sirena(n_s2, pico_ref * efectos._db(fxi["sirena"]["nivel_db"]), tonica=tonica_sirena))
             if fxi["platillo_inv"]["on"]:
                 n_p = min(i_hit, int(fxi["platillo_inv"]["tiempos"] * T * SR))
                 sumar(i_hit - n_p, efectos.platillo_invertido(n_p, pico_ref * efectos._db(fxi["platillo_inv"]["nivel_db"])))
             if fxi["redoble"]["on"]:
                 m = min(i_hit, int(fxi["redoble"]["tiempos"] * T * SR))
-                sumar(i_hit - m, efectos.redoble(m, T, fxi["redoble"]["tiempos"], pico_ref * efectos._db(fxi["redoble"]["nivel_db"])))
+                dr_ref = corte(S["drums"], max(0.0, fs + L - m / SR), fs + L)
+                sumar(i_hit - m, efectos.redoble(m, T, fxi["redoble"]["tiempos"], pico_ref * efectos._db(fxi["redoble"]["nivel_db"]), drums_propio=dr_ref))
+            if fxi.get("voz_reversa", {}).get("on"):
+                vr = efectos.voz_reversa(voz_ent, pico=pico_ref * efectos._db(fxi["voz_reversa"]["nivel_db"]), dur_s=min(1.4, max(0.45, 2.2 * T)))
+                sumar(i_hit - len(vr), vr)
             if fxi["impacto"]["on"]:
-                sumar(i_hit, efectos.impacto(pico_ref * efectos._db(fxi["impacto"]["nivel_db"])))
+                imp = efectos.duck_por_voz(efectos.impacto(pico_ref * efectos._db(fxi["impacto"]["nivel_db"]), tonica=tonica_sub), voz_ent)
+                sumar(i_hit, imp)
+            if fxi.get("downlifter", {}).get("on"):
+                n_dl = int(fxi["downlifter"]["compases"] * T4 * SR)
+                dl = efectos.downlifter(n_dl, pico_ref * efectos._db(fxi["downlifter"]["nivel_db"]), tonica=tonica_sub)
+                dl = efectos.duck_por_voz(dl, corte(S["voz"], R, R + max(1.0, n_dl / SR)))
+                sumar(i_hit, dl)
             if fxi["caida_graves"]["on"]:
-                sumar(i_hit, efectos.sub_grave(pico_ref * efectos._db(fxi["caida_graves"]["nivel_db"])))
+                sb = efectos.duck_por_voz(efectos.sub_grave(pico_ref * efectos._db(fxi["caida_graves"]["nivel_db"]), tonica=tonica_sub), voz_ent, -5.0)
+                sumar(i_hit, sb)
         info["golpe_s"] = round(t_hit, 3)
     else:
         out = cuerpo
@@ -517,17 +534,25 @@ def render(S, an, ed):
     ftr = ed["fx"]["transicion"]
     i_ac = int(round(t_ac * SR))
     envio_eco = None
+    cola_washout = None
     if hay_acapela and i_ac <= len(out):
         # --- efectos sobre la propia canción, justo antes de que entre la acapela
         if ftr["filtro"]["on"]:
             n_f = min(i_ac, int(ftr["filtro"]["compases"] * T4 * SR))
             out[i_ac - n_f:i_ac] = efectos.barrido_filtro(out[i_ac - n_f:i_ac], 20000.0, float(ftr["filtro"]["hasta_hz"]), "lp")
+        if ftr.get("washout", {}).get("on"):
+            n_w = min(i_ac, int(ftr["washout"]["compases"] * T4 * SR))
+            proc_wo, cola_washout = efectos.washout(out[i_ac - n_w:i_ac], T, mezcla_db=float(ftr["washout"].get("nivel_db", -5.0)))
+            out[i_ac - n_w:i_ac] = proc_wo
         if ftr["tartamudeo"]["on"]:
             m = min(i_ac, int(ftr["tartamudeo"]["tiempos"] * T * SR))
             out[i_ac - m:i_ac] = efectos.tartamudeo(out[i_ac - m:i_ac], T, float(ftr["tartamudeo"]["division"]))
         if ftr["freno"]["on"]:
             m = min(i_ac, int(ftr["freno"]["tiempos"] * T * SR))
             out[i_ac - m:i_ac] = efectos.freno(out[i_ac - m:i_ac])
+        if ftr.get("spinback", {}).get("on"):
+            m = min(i_ac, int(ftr["spinback"]["tiempos"] * T * SR))
+            out[i_ac - m:i_ac] = efectos.spinback(out[i_ac - m:i_ac])
         if ftr["eco"]["on"]:
             m_eco = min(i_ac, int(T * SR))
             envio_eco = out[i_ac - m_eco:i_ac].copy()  # capturado antes de que silencio calle el tramo
@@ -563,6 +588,9 @@ def render(S, an, ed):
         if fxs["freno"]["on"]:
             m = min(len(cola), int(fxs["freno"]["tiempos"] * T * SR))
             cola[-m:] = efectos.freno(cola[-m:])
+        if fxs.get("spinback", {}).get("on"):
+            m = min(len(cola), int(fxs["spinback"]["tiempos"] * T * SR))
+            cola[-m:] = efectos.spinback(cola[-m:])
         cola = cola.astype(np.float32)
         antes_fade = cola.copy()
         f = min(len(cola), int(max(ac["tail_fade_ms"], 5) / 1000 * SR))
@@ -592,7 +620,7 @@ def render(S, an, ed):
                 ext[:len(cola)] += wet_rev_dentro
                 ext[len(cola):len(cola) + len(wet_rev)] += wet_rev[: total - len(cola)]
             if fxs["impacto_final"]["on"]:
-                h = efectos.impacto(pico_ref * efectos._db(fxs["impacto_final"]["nivel_db"]))
+                h = efectos.impacto(pico_ref * efectos._db(fxs["impacto_final"]["nivel_db"]), tonica=tonica_sub)
                 a0 = max(0, len(cola) - int(0.08 * SR))
                 m = min(len(h), total - a0)
                 ext[a0:a0 + m] += h[:m]
@@ -609,6 +637,7 @@ def render(S, an, ed):
                 out[a:a + m] += y[:m]
 
         if i_ac <= len(out):
+            voz_ac = corte(S["voz"], tc, tc + 3.0)
             if ftr["riser"]["on"]:
                 n_r = min(i_ac, int(ftr["riser"]["compases"] * T4 * SR))
                 ref = out[max(0, i_ac - 4 * SR):i_ac]
@@ -616,21 +645,37 @@ def render(S, an, ed):
                 sumar_ac(i_ac - n_r, efectos.ruido_riser(n_r, rms * efectos._db(ftr["riser"]["nivel_db"])))
             if ftr["sirena"]["on"]:
                 n_s2 = min(i_ac, int(ftr["sirena"]["compases"] * T4 * SR))
-                sumar_ac(i_ac - n_s2, efectos.sirena(n_s2, pico_ref * efectos._db(ftr["sirena"]["nivel_db"])))
+                sumar_ac(i_ac - n_s2, efectos.sirena(n_s2, pico_ref * efectos._db(ftr["sirena"]["nivel_db"]), tonica=tonica_sirena))
             if ftr["platillo_inv"]["on"]:
                 n_p = min(i_ac, int(ftr["platillo_inv"]["tiempos"] * T * SR))
                 sumar_ac(i_ac - n_p, efectos.platillo_invertido(n_p, pico_ref * efectos._db(ftr["platillo_inv"]["nivel_db"])))
             if ftr["redoble"]["on"]:
                 m = min(i_ac, int(ftr["redoble"]["tiempos"] * T * SR))
-                sumar_ac(i_ac - m, efectos.redoble(m, T, ftr["redoble"]["tiempos"], pico_ref * efectos._db(ftr["redoble"]["nivel_db"])))
+                dr_tr = corte(S["drums"], max(0.0, tc - m / SR), tc)
+                sumar_ac(i_ac - m, efectos.redoble(m, T, ftr["redoble"]["tiempos"], pico_ref * efectos._db(ftr["redoble"]["nivel_db"]), drums_propio=dr_tr))
+            if ftr.get("voz_reversa", {}).get("on"):
+                vr = efectos.voz_reversa(voz_ac, pico=pico_ref * efectos._db(ftr["voz_reversa"]["nivel_db"]), dur_s=min(1.4, max(0.45, 2.2 * T)))
+                sumar_ac(i_ac - len(vr), vr)
+            if cola_washout is not None and len(cola_washout) > 0:
+                cola_wo = efectos.duck_por_voz(cola_washout, corte(S["voz"], tc, tc + len(cola_washout) / SR), -6.5)
+                sumar_ac(i_ac, cola_wo)
             if ftr["eco"]["on"]:
                 m = min(i_ac, int(T * SR))
                 envio = envio_eco if envio_eco is not None else out[i_ac - m:i_ac].copy()
-                sumar_ac(i_ac - m, efectos.eco(envio, float(ftr["eco"]["division"]) * T, 0.5, 2.5, ping_pong=bool(ftr["eco"].get("ping_pong", True))) * efectos._db(ftr["eco"]["mezcla_db"]))
+                ec_tr = efectos.eco(envio, float(ftr["eco"]["division"]) * T, 0.5, 2.5, ping_pong=bool(ftr["eco"].get("ping_pong", True))) * efectos._db(ftr["eco"]["mezcla_db"])
+                if len(ec_tr) > m:
+                    ec_tr[m:] = efectos.duck_por_voz(ec_tr[m:], corte(S["voz"], tc, tc + (len(ec_tr) - m) / SR), -6.0)
+                sumar_ac(i_ac - m, ec_tr)
             if ftr["impacto"]["on"]:
-                sumar_ac(i_ac, efectos.impacto(pico_ref * efectos._db(ftr["impacto"]["nivel_db"])))
+                imp_ac = efectos.duck_por_voz(efectos.impacto(pico_ref * efectos._db(ftr["impacto"]["nivel_db"]), tonica=tonica_sub), voz_ac)
+                sumar_ac(i_ac, imp_ac)
+            if ftr.get("downlifter", {}).get("on"):
+                n_dl = int(ftr["downlifter"]["compases"] * T4 * SR)
+                dl_ac = efectos.duck_por_voz(efectos.downlifter(n_dl, pico_ref * efectos._db(ftr["downlifter"]["nivel_db"]), tonica=tonica_sub), corte(S["voz"], tc, tc + max(1.0, n_dl / SR)))
+                sumar_ac(i_ac, dl_ac)
             if ftr["caida_graves"]["on"]:
-                sumar_ac(i_ac, efectos.sub_grave(pico_ref * efectos._db(ftr["caida_graves"]["nivel_db"])))
+                sb_ac = efectos.duck_por_voz(efectos.sub_grave(pico_ref * efectos._db(ftr["caida_graves"]["nivel_db"]), tonica=tonica_sub), voz_ac, -5.0)
+                sumar_ac(i_ac, sb_ac)
         t_fin = t_ac + n_s
         info["acapela"] = dict(duracion_s=round(n_s, 3), compases=round(n_s / T4, 2))
     elif ed["end_fade_ms"] > 0 and not hay_outro:

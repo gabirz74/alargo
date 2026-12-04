@@ -1,12 +1,13 @@
-import { useTr } from './i18n'
+import { useIdioma, useTr } from './i18n'
 import { useStore } from './store'
 import type { Fuente } from './types'
-import { Ajuste, Btn, Interruptor, Segmentado } from './ui'
-import { esQuickHitter, fmt, rangoQuickHitter } from './util'
+import { Ajuste, Btn, Interruptor, Segmentado, SelectorPresetFx } from './ui'
+import { clonarFx, esQuickHitter, fmt, rangoQuickHitter } from './util'
 
 export function ModoRapido(): JSX.Element | null {
   const { abierto, ajustes, fxPresets, cambiar, moverEntrada, escucharZona, alternarQuickHitter, exportar, exportando, guardarAjustes } = useStore()
   const previewInfo = useStore((s) => s.preview.info)
+  const idioma = useIdioma()
   const tr = useTr()
   if (!abierto) return null
 
@@ -103,22 +104,23 @@ export function ModoRapido(): JSX.Element | null {
 
         {/* 3. FINAL Y ESTILO DE EFECTOS */}
         <section className="flex flex-col gap-3 rounded-3xl bg-surface p-5">
-          <div className="flex items-center gap-2">
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-accent text-[12px] font-bold text-accent-ink">3</span>
-            <h2 className="display text-[16px] font-semibold">{tr('Final y efectos DJ', 'Ending & DJ FX')}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-accent text-[12px] font-bold text-accent-ink">3</span>
+              <h2 className="display text-[16px] font-semibold">{tr('Final y efectos DJ', 'Ending & DJ FX')}</h2>
+            </div>
+            {an.genero && (
+              <span className="truncate rounded-lg bg-sunken px-2 py-0.5 text-[11px] font-medium text-soft">
+                {idioma === 'en' ? an.genero.etiqueta_en : an.genero.etiqueta}
+              </span>
+            )}
           </div>
           <div>
-            <div className="mb-1 text-[12px] text-soft">{tr('Estilo de efectos', 'FX preset')}</div>
-            <Segmentado
-              ancho
-              valor={e.fx.preset}
-              opciones={[
-                { v: 'ninguno', t: tr('Nada', 'None') },
-                { v: 'suave', t: tr('Suave', 'Soft') },
-                { v: 'intenso', t: tr('Intenso', 'Club') },
-                { v: 'epico', t: tr('Épico', 'Epic') }
-              ]}
-              onChange={(v) => fxPresets[v] && cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(fxPresets[v]))))}
+            <div className="mb-1.5 text-[12px] text-soft">{tr('Estilo de efectos', 'FX preset')}</div>
+            <SelectorPresetFx
+              fxPresets={fxPresets}
+              activoFn={(k, pr) => (k === 'auto' ? JSON.stringify(e.fx) === JSON.stringify(pr) : e.fx.preset === k)}
+              onElegir={(pr) => cambiar((x) => void (x.fx = clonarFx(pr)))}
             />
             {presupuestosUsuario.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -126,7 +128,7 @@ export function ModoRapido(): JSX.Element | null {
                   <button
                     key={pr.id}
                     type="button"
-                    onClick={() => cambiar((x) => void (x.fx = JSON.parse(JSON.stringify(pr.fx))))}
+                    onClick={() => cambiar((x) => void (x.fx = clonarFx(pr.fx)))}
                     className="no-drag rounded-lg bg-sunken px-2.5 py-1 text-[11px] font-medium text-soft hover:text-ink"
                   >
                     ★ {pr.nombre}

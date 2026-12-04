@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTr } from './i18n'
-import { fmtMs, leerTiempo } from './util'
+import type { Efectos } from './types'
+import { fmtMs, leerTiempo, NOMBRES_PRESET_FX, PRESETS_FX_ORDEN } from './util'
 
 const RUTAS: Record<string, string> = {
   play: 'M7 4.5v15l12-7.5z',
@@ -162,15 +163,19 @@ export function abrirSeccion(id: string | null): void {
   seccionAbierta = id
   oyentesSeccion.forEach((f) => f())
 }
-const suscribirSeccion = (f: () => void): (() => void) => {
+export const suscribirSeccion = (f: () => void): (() => void) => {
   oyentesSeccion.add(f)
   return () => oyentesSeccion.delete(f)
+}
+export const seccionActual = (): string | null => seccionAbierta
+export function useSeccionAbierta(): string | null {
+  return useSyncExternalStore(suscribirSeccion, () => seccionAbierta)
 }
 
 const TONOS = { intro: 'var(--graphite)', cancion: 'var(--faint)', acapela: 'var(--accent)', outro: 'var(--ok)', fx: 'var(--kick)', corte: 'var(--danger)', exportar: 'var(--ink)' } as const
 export type Tono = keyof typeof TONOS
 
-export function Seccion({ id, tono = 'cancion', titulo, resumen, children, derecha, descripcion }: { id: string; tono?: Tono; titulo: string; resumen?: string; children: ReactNode; derecha?: ReactNode; descripcion?: string }): JSX.Element {
+export function Seccion({ id, tono = 'cancion', titulo, resumen, children, derecha, descripcion, compacto }: { id: string; tono?: Tono; titulo: string; resumen?: string; children: ReactNode; derecha?: ReactNode; descripcion?: string; compacto?: boolean }): JSX.Element {
   const open = useSyncExternalStore(suscribirSeccion, () => seccionAbierta === id)
   const [montada, setMontada] = useState(open) // el cuerpo se queda montado mientras se pliega
   const [libre, setLibre] = useState(false) // al terminar de abrirse deja de recortar (menús desplegables)
@@ -186,8 +191,8 @@ export function Seccion({ id, tono = 'cancion', titulo, resumen, children, derec
   }, [open])
   return (
     <section className={`rounded-2xl px-3 transition-colors duration-300 ${open ? 'bg-sunken/45' : 'hover:bg-sunken/30'}`}>
-      <div className="flex items-center gap-2 py-3">
-        <button type="button" onClick={() => abrirSeccion(open ? null : id)} aria-expanded={open} className="no-drag flex min-w-0 flex-1 items-center gap-2.5 text-left">
+      <div className={`flex items-center gap-2 ${compacto ? 'py-2.5' : 'py-3'}`}>
+        <button type="button" title={compacto ? descripcion : undefined} onClick={() => abrirSeccion(open ? null : id)} aria-expanded={open} className="no-drag flex min-w-0 flex-1 items-center gap-2.5 text-left">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full transition-transform duration-300" style={{ background: TONOS[tono], transform: open ? 'scale(1.25)' : 'none' }} />
           <span className="display text-[15px] font-semibold">{titulo}</span>
           {resumen && <span className={`truncate text-[12px] text-faint transition-opacity duration-300 ${open ? 'opacity-0' : 'opacity-100'}`}>{resumen}</span>}
@@ -200,8 +205,8 @@ export function Seccion({ id, tono = 'cancion', titulo, resumen, children, derec
       <div className={`plegable ${libre ? 'libre' : ''}`} data-cerrado={!open}>
         <div>
           {montada && (
-            <div className="seccion-cuerpo pb-4 pl-[21px]">
-              {descripcion && <p className="mb-3 text-[12px] leading-snug text-soft">{descripcion}</p>}
+            <div className={`seccion-cuerpo ${compacto ? 'pb-3 pl-[19px]' : 'pb-4 pl-[21px]'}`}>
+              {!compacto && descripcion && <p className="mb-3 text-[12px] leading-snug text-soft">{descripcion}</p>}
               {children}
             </div>
           )}
@@ -249,6 +254,38 @@ export function Chip({ children, activo, onClick, titulo }: { children: ReactNod
     <button type="button" title={titulo} onClick={onClick} className={`num h-7 rounded-lg px-2.5 text-[12px] transition-colors ${activo ? 'bg-accent-soft text-accent font-medium' : 'bg-sunken text-soft hover:text-ink'}`}>
       {children}
     </button>
+  )
+}
+
+/** Selector en filas envolventes para presets de efectos DJ (incluyendo recomendación por IA). */
+export function SelectorPresetFx({
+  fxPresets,
+  activoFn,
+  onElegir,
+}: {
+  fxPresets: Record<string, Efectos>
+  activoFn: (clave: string, pr: Efectos) => boolean
+  onElegir: (pr: Efectos) => void
+}): JSX.Element {
+  const tr = useTr()
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {PRESETS_FX_ORDEN.map((k) => {
+        const pr = fxPresets[k]
+        if (!pr) return null
+        const [es, en] = NOMBRES_PRESET_FX[k]
+        return (
+          <Chip
+            key={k}
+            activo={activoFn(k, pr)}
+            titulo={k === 'auto' ? tr('Adaptado al género y energía de esta canción', 'Adapted to this track genre & energy') : undefined}
+            onClick={() => onElegir(pr)}
+          >
+            {k === 'auto' ? `✦ ${tr(es, en)}` : tr(es, en)}
+          </Chip>
+        )
+      })}
+    </div>
   )
 }
 

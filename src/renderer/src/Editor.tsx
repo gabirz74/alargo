@@ -7,7 +7,7 @@ import { ModoRapido } from './ModoRapido'
 import { Timeline } from './Timeline'
 import { useStore } from './store'
 import type { Proyecto } from './types'
-import { Barra, Btn, BtnIcono, Icono, Interruptor, Portada, Segmentado } from './ui'
+import { abrirSeccion, Barra, Btn, BtnIcono, Icono, Interruptor, Portada, Segmentado } from './ui'
 import { fmt, NOMBRE_AVISO, T4 } from './util'
 
 /** Se vuelve a pintar mientras suena (y al instante cuando algo cambia en el reproductor). */
@@ -292,11 +292,12 @@ function Atajos({ onCerrar }: { onCerrar: () => void }): JSX.Element {
   )
 }
 
-function Guia(): JSX.Element | null {
+function Guia({ forzar, onCerrar }: { forzar?: boolean; onCerrar?: () => void }): JSX.Element | null {
   const guiaVista = useStore((s) => s.guiaVista)
   const cerrarGuia = useStore((s) => s.cerrarGuia)
   const tr = useTr()
-  if (!guiaVista) return null
+  const visible = forzar !== undefined ? forzar : guiaVista
+  if (!visible) return null
   return (
     <div className="relative grid gap-x-8 gap-y-2 rounded-2xl bg-accent-soft px-5 py-3.5 pr-12 text-[12.5px] leading-snug text-ink md:grid-cols-3">
       <div className="display text-[15px] font-semibold text-accent md:col-span-3">{tr('Cómo se usa', 'Quick guide')}</div>
@@ -307,7 +308,7 @@ function Guia(): JSX.Element | null {
       <p>{tr('La rejilla marca cada tiempo y el primero de cada compás en rojo. Arrastra la regla para moverte, zoom con Ctrl/Cmd + rueda y Alt para mover sin imán.', 'The grid marks every beat, downbeats in red. Drag the ruler to pan, zoom with Ctrl/Cmd + scroll, hold Alt to disable snapping.')}</p>
       <p>{tr('En el panel derecho ajustas Intro, Entrada, Acapela, Outro y efectos. También tienes el Modo Rápido arriba, para editar en 3 pasos.', 'Use the right panel for Intro, Drop, Acapella, Outro and FX, or switch to Quick Mode at the top for 3-card editing.')}</p>
       <div className="absolute right-2 top-2">
-        <BtnIcono n="cerrar" titulo={tr('Entendido, ocultar', 'Got it, hide')} onClick={cerrarGuia} />
+        <BtnIcono n="cerrar" titulo={tr('Entendido, ocultar', 'Got it, hide')} onClick={onCerrar ?? cerrarGuia} />
       </div>
     </div>
   )
@@ -337,8 +338,8 @@ function Resumen(): JSX.Element | null {
   const nombres = { intro: 'Intro', cancion: tr('Canción', 'Track'), acapela: tr('Acapela', 'Acapella'), outro: 'Outro' } as const
   const nCortes = info.cortes_s?.length ?? 0
   return (
-    <div className="rounded-2xl bg-surface p-3.5">
-      <div className="mb-2.5 flex items-baseline justify-between gap-3">
+    <div className="rounded-2xl bg-surface p-3.5" title={tr('Pulsa una parte para oírla y abrir su panel. El botón entre partes prueba la unión.', 'Click a section to play and open its panel; the join icon auditions that transition.')}>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
         <span className="display text-[14px] font-semibold">{tr('Estructura de tu extended', 'Extended structure')}</span>
         <span className="num text-[12px] text-faint">{fmt(total)}</span>
       </div>
@@ -351,14 +352,28 @@ function Resumen(): JSX.Element | null {
           return (
             <Fragment key={p.tipo + i}>
               {zona && (
-                <button type="button" title={titUnion} aria-label={titUnion} onClick={() => escuchar(zona)} className="no-drag grid h-8 w-8 shrink-0 place-items-center self-center rounded-full bg-sunken text-soft transition-colors hover:bg-accent-soft hover:text-accent">
+                <button
+                  type="button"
+                  title={titUnion}
+                  aria-label={titUnion}
+                  onClick={() => {
+                    abrirSeccion(zona === 'intro' ? 'fx-entrada' : zona === 'outro' ? 'outro' : 'transicion')
+                    escuchar(zona)
+                  }}
+                  className="no-drag grid h-8 w-8 shrink-0 place-items-center self-center rounded-full bg-sunken text-soft transition-colors hover:bg-accent-soft hover:text-accent"
+                >
                   <Icono n="union" size={15} />
                 </button>
               )}
               <button
                 type="button"
                 title={tr('Escuchar esta parte desde su principio', 'Play this section from start')}
-                onClick={() => { audio.usar('resultado'); audio.ir(p.ini); void audio.resultado.play().catch(() => {}) }}
+                onClick={() => {
+                  abrirSeccion(p.tipo === 'cancion' ? 'entrada' : p.tipo)
+                  audio.usar('resultado')
+                  audio.ir(p.ini)
+                  void audio.resultado.play().catch(() => {})
+                }}
                 style={{ flexGrow: Math.max(p.largo, total * 0.14), flexBasis: 0, borderTopColor: TONO_PARTE[p.tipo] }}
                 className="no-drag min-w-[84px] rounded-xl border-t-[3px] bg-sunken px-3 py-2 text-left transition-colors hover:bg-line"
               >
@@ -372,7 +387,6 @@ function Resumen(): JSX.Element | null {
           )
         })}
       </div>
-      <p className="mt-2 text-[11.5px] leading-snug text-faint">{tr('Pulsa una parte para oírla desde su principio. El botón entre dos partes prueba solo ese paso.', 'Click a section to play from its start; the join icon auditions that transition.')}</p>
     </div>
   )
 }
@@ -402,6 +416,7 @@ function Esqueleto({ proyecto, mac, portadaVT, onVolver }: { proyecto?: Proyecto
                   </span>
                 ) : null}
                 {proyecto.camelot && <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium">{proyecto.camelot}</span>}
+                {proyecto.genero && <span className="shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium text-soft">{proyecto.genero}</span>}
               </div>
             </div>
           </>
@@ -459,8 +474,7 @@ export function Editor(): JSX.Element {
   const mac = info?.plataforma === 'darwin'
   const [panel, setPanel] = useState(true)
   const [panelEstado, setPanelEstado] = useState<'visible' | 'saliendo' | 'oculto'>('visible')
-  const [menuAbierto, setMenuAbierto] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const [verGuia, setVerGuia] = useState(false)
   const refAbierto = useRef(abierto)
   refAbierto.current = abierto
 
@@ -473,22 +487,6 @@ export function Editor(): JSX.Element {
     const t = window.setTimeout(() => setPanelEstado('oculto'), 240)
     return () => window.clearTimeout(t)
   }, [panel])
-
-  useEffect(() => {
-    if (!menuAbierto) return
-    const onDown = (e: PointerEvent): void => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuAbierto(false)
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setMenuAbierto(false)
-    }
-    window.addEventListener('pointerdown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [menuAbierto])
 
   useEffect(() => {
     const h = (e: KeyboardEvent): void => {
@@ -601,6 +599,17 @@ export function Editor(): JSX.Element {
   const modoVista = ajustes?.vistaEditor ?? 'pro'
   const establePct = Math.round((an.grid.fiables ?? 1) * 100)
   const rejillaVariable = (an.grid.fiables ?? 1) < 0.7
+  const bannerRejilla = rejillaVariable && (
+    <div className="entra mt-3 flex items-start gap-3 rounded-2xl bg-accent-soft px-4 py-2.5 text-[13px] text-ink" style={{ ['--i' as string]: 5 }}>
+      <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
+      <span>
+        {tr(
+          `Tempo variable (${establePct} % estable): esta canción oscila ligeramente de ritmo. Mantén Alt al arrastrar o ajusta la rejilla en Exportación → Avanzado.`,
+          `Variable tempo (${establePct}% beatgrid lock): this track drifts slightly in tempo. Hold Alt while dragging or nudge the grid under Export → Advanced.`
+        )}
+      </span>
+    </div>
+  )
 
   return (
     <div className="flex h-full flex-col">
@@ -615,6 +624,11 @@ export function Editor(): JSX.Element {
             {an.camelot && (
               <span className="num shrink-0 rounded-md bg-sunken px-1.5 py-px text-[11px] font-medium" title={an.key ? `${tr('Tonalidad', 'Key')} ${an.key}` : undefined}>
                 {an.camelot}
+              </span>
+            )}
+            {an.genero?.etiqueta && (
+              <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-px text-[11px] font-medium text-accent">
+                {idioma === 'en' ? (an.genero.etiqueta_en ?? an.genero.etiqueta) : an.genero.etiqueta}
               </span>
             )}
           </div>
@@ -634,17 +648,15 @@ export function Editor(): JSX.Element {
           <BtnIcono n="deshacer" titulo={tr('Deshacer (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')} onClick={deshacer} disabled={!d.length} />
           <BtnIcono n="rehacer" titulo={tr('Rehacer (Cmd/Ctrl+Mayús+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')} onClick={rehacer} disabled={!r.length} />
         </div>
-        <div ref={menuRef} className="relative">
-          <BtnIcono n="puntos" titulo={tr('Más opciones', 'More options')} onClick={() => setMenuAbierto((v) => !v)} />
-          {menuAbierto && (
-            <div className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-2xl bg-surface py-1.5 shadow-xl">
-              <button type="button" className="no-drag flex w-full items-center gap-2 px-4 py-2 text-[13px] hover:bg-sunken" onClick={() => { restablecer(); setMenuAbierto(false) }}>
-                <Icono n="repetir" size={15} />
-                {tr('Volver a la propuesta de la IA', 'Reset to AI suggestion')}
-              </button>
-            </div>
-          )}
-        </div>
+        <Btn
+          tam="sm"
+          variante="fantasma"
+          icono="repetir"
+          onClick={restablecer}
+          titulo={tr('Volver a la propuesta original de la IA para toda la canción', 'Reset the whole track back to the AI suggestion')}
+        >
+          {tr('Propuesta IA', 'AI reset')}
+        </Btn>
         <Btn variante="primario" icono="bajar" className="ml-1" disabled={exportando.activo || !preview.info} onClick={() => void exportar()} titulo={tr('Exportar (Cmd/Ctrl+E)', 'Export (Cmd/Ctrl+E)')}>
           {exportando.activo ? tr('Exportando…', 'Exporting…') : `${tr('Exportar', 'Export')} ${ajustes?.formato.toUpperCase() ?? ''}`}
         </Btn>
@@ -653,26 +665,17 @@ export function Editor(): JSX.Element {
       <div className="flex min-h-0 flex-1 gap-5 px-6 pb-4">
         <section className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            {rejillaVariable && (
-              <div className="entra mb-3 flex items-start gap-3 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] text-ink" style={{ ['--i' as string]: 0 }}>
-                <Icono n="aviso" size={18} className="mt-0.5 shrink-0 text-accent" />
-                <span>
-                  {tr(
-                    `Tempo variable (${establePct} % estable): esta canción oscila ligeramente de ritmo. Mantén Alt al arrastrar o ajusta la rejilla en Exportación → Avanzado.`,
-                    `Variable tempo (${establePct}% beatgrid lock): this track drifts slightly in tempo. Hold Alt while dragging or nudge the grid under Export → Advanced.`
-                  )}
-                </span>
-              </div>
-            )}
             {modoVista === 'pro' ? (
               <>
-                <div className="entra mb-3" style={{ ['--i' as string]: 1 }}>
-                  <Guia />
+                <div className="entra mb-2.5" style={{ ['--i' as string]: 1 }}>
+                  <BarraVista panel={panel} setPanel={setPanel} verGuia={verGuia} setVerGuia={setVerGuia} />
                 </div>
-                <div className="entra mb-3" style={{ ['--i' as string]: 2 }}>
-                  <BarraVista panel={panel} setPanel={setPanel} />
-                </div>
-                <div className="entra" style={{ ['--i' as string]: 3 }}>
+                {verGuia && (
+                  <div className="entra mb-2.5" style={{ ['--i' as string]: 1 }}>
+                    <Guia forzar onCerrar={() => setVerGuia(false)} />
+                  </div>
+                )}
+                <div className="entra" style={{ ['--i' as string]: 2 }}>
                   <TimelineMemo />
                 </div>
               </>
@@ -681,9 +684,10 @@ export function Editor(): JSX.Element {
                 <ModoRapidoMemo />
               </div>
             )}
-            <div className="entra mt-3" style={{ ['--i' as string]: 4 }}>
+            <div className="entra mt-2.5" style={{ ['--i' as string]: 4 }}>
               <Resumen />
             </div>
+            {bannerRejilla}
             {preview.error && (
               <div role="alert" className="entra mt-3 flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] text-danger" style={{ ['--i' as string]: 5 }}>
                 <Icono n="aviso" size={18} className="mt-0.5 shrink-0" />
@@ -703,11 +707,13 @@ export function Editor(): JSX.Element {
         </section>
         {modoVista === 'pro' && panelEstado !== 'oculto' && (
           <aside
-            className={`w-[clamp(340px,27vw,440px)] shrink-0 overflow-y-auto rounded-3xl bg-surface px-5 py-1 ${panelEstado === 'saliendo' ? 'panel-sale' : 'panel-entra'}`}
+            className={`w-[clamp(330px,26vw,420px)] shrink-0 overflow-y-auto rounded-3xl bg-surface px-5 py-1 ${panelEstado === 'saliendo' ? 'panel-sale' : 'panel-entra'}`}
           >
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface py-2">
               <span className="display text-[15px] font-semibold">{tr('Ajustes', 'Settings')}</span>
-              <BtnIcono n="cerrar" titulo={tr('Ocultar el panel (P)', 'Hide panel (P)')} onClick={() => setPanel(false)} />
+              <div className="flex items-center gap-1">
+                <BtnIcono n="cerrar" titulo={tr('Ocultar el panel (P)', 'Hide panel (P)')} onClick={() => setPanel(false)} />
+              </div>
             </div>
             <InspectorMemo />
           </aside>
@@ -721,7 +727,7 @@ const ZOOM_MAX = 3000
 const zoomEvt = (d: { factor?: number; abs?: number; todo?: boolean }): void => void window.dispatchEvent(new CustomEvent('alargo:zoom', { detail: d }))
 
 /** Barra de vista: una sola tarjeta con grupos separados por divisores. */
-function BarraVista({ panel, setPanel }: { panel: boolean; setPanel: (v: boolean) => void }): JSX.Element {
+function BarraVista({ panel, setPanel, verGuia, setVerGuia }: { panel: boolean; setPanel: (v: boolean) => void; verGuia?: boolean; setVerGuia?: (v: boolean) => void }): JSX.Element {
   const { iman, seguir, ondaModo, alto, zoom, zoomFit, setVista } = useStore(
     useShallow((s) => ({ iman: s.iman, seguir: s.seguir, ondaModo: s.ondaModo, alto: s.alto, zoom: s.zoom, zoomFit: s.zoomFit, setVista: s.setVista }))
   )
@@ -729,41 +735,44 @@ function BarraVista({ panel, setPanel }: { panel: boolean; setPanel: (v: boolean
   const fit = Math.max(zoomFit, 0.5)
   const z = zoom > 0 ? zoom : fit
   const u = Math.max(0, Math.min(1, Math.log(z / fit) / Math.log(ZOOM_MAX / fit)))
-  const grupo = 'flex items-center gap-1.5'
-  const sep = 'h-6 w-px bg-line'
+  const grupo = `flex shrink-0 items-center gap-1`
+  const sep = 'h-6 w-px shrink-0 bg-line'
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-surface px-3 py-2 text-[12px] text-soft shadow-[0_1px_0_var(--line)]">
+    <div className={`flex items-center rounded-2xl bg-surface text-[12px] text-soft shadow-[0_1px_0_var(--line)] gap-1.5 overflow-x-auto px-2 py-1.5`}>
       <div className={grupo} title={tr('Cómo se pegan al arrastrar. Mantén Alt para moverlo libre.', 'Snap behavior while dragging. Hold Alt for free placement.')}>
-        <span className="text-faint">{tr('Imán', 'Snap')}</span>
         <Segmentado valor={iman} opciones={[{ v: 'auto', t: 'Auto', titulo: tr('Cada cosa se pega a lo que le toca (compases, tiempos…)', 'Smart snap per marker') }, { v: 'compas', t: tr('Compás', 'Bar') }, { v: 'tiempo', t: tr('Tiempo', 'Beat') }, { v: 'libre', t: tr('Libre', 'Free'), titulo: tr('Sin imán: precisión total', 'No snap: ms precision') }]} onChange={(v) => setVista({ iman: v })} />
       </div>
       <div className={sep} />
       <div className={grupo}>
-        <span className="text-faint">{tr('Onda', 'Wave')}</span>
         <Segmentado valor={ondaModo} opciones={[{ v: 'voz', t: tr('Voz', 'Vocal'), titulo: tr('Voz en color e instrumental en gris', 'Vocals colored, instrumental gray') }, { v: 'frecuencias', t: tr('Colores', 'RGB'), titulo: tr('Graves rojos, medios verdes y agudos azules, como en tu programa de DJ', 'Red bass, green mids, blue highs like Rekordbox') }]} onChange={(v) => setVista({ ondaModo: v })} />
       </div>
       <div className={sep} />
-      <button type="button" aria-pressed={seguir} title={tr('El cursor se queda a la vista mientras suena. Si te mueves a mano, deja de seguirlo hasta que vuelvas a dar al play (S)', 'Follow playhead (S)')} onClick={() => setVista({ seguir: !seguir })} className={`no-drag h-8 rounded-xl px-3 transition ${seguir ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken hover:text-ink'}`}>
-        {tr('Seguir el cursor', 'Follow cursor')}
+      <button type="button" aria-pressed={seguir} title={tr('El cursor se queda a la vista mientras suena. Si te mueves a mano, deja de seguirlo hasta que vuelvas a dar al play (S)', 'Follow playhead (S)')} onClick={() => setVista({ seguir: !seguir })} className={`no-drag h-8 shrink-0 rounded-xl transition px-2 ${seguir ? 'bg-accent-soft font-medium text-accent' : 'bg-sunken hover:text-ink'}`}>
+        {tr('Seguir', 'Follow')}
       </button>
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className={`ml-auto flex shrink-0 items-center gap-1`}>
         <button type="button" title={tr('Alejar (−)', 'Zoom out (−)')} aria-label={tr('Alejar', 'Zoom out')} onClick={() => zoomEvt({ factor: 1 / 1.6 })} className="no-drag grid h-8 w-8 place-items-center rounded-lg bg-sunken hover:text-ink">
           <Icono n="menos" size={14} />
         </button>
-        <input type="range" aria-label="Zoom" style={{ width: 96, ['--p' as string]: `${u * 100}%` }} min={0} max={1} step={0.001} value={u} onChange={(e) => zoomEvt({ abs: fit * Math.pow(ZOOM_MAX / fit, parseFloat(e.target.value)) })} />
+        <input type="range" aria-label="Zoom" style={{ width: 52, ['--p' as string]: `${u * 100}%` }} min={0} max={1} step={0.001} value={u} onChange={(e) => zoomEvt({ abs: fit * Math.pow(ZOOM_MAX / fit, parseFloat(e.target.value)) })} />
         <button type="button" title={tr('Acercar (+)', 'Zoom in (+)')} aria-label={tr('Acercar', 'Zoom in')} onClick={() => zoomEvt({ factor: 1.6 })} className="no-drag grid h-8 w-8 place-items-center rounded-lg bg-sunken hover:text-ink">
           <Icono n="mas" size={14} />
         </button>
-        <button type="button" title={tr('Ver toda la canción (0)', 'Fit full track (0)')} onClick={() => zoomEvt({ todo: true })} className="no-drag h-8 rounded-lg bg-sunken px-2.5 hover:text-ink">
+        <button type="button" title={tr('Ver toda la canción (0)', 'Fit full track (0)')} onClick={() => zoomEvt({ todo: true })} className={`no-drag h-8 rounded-lg bg-sunken hover:text-ink px-2`}>
           {tr('Todo', 'Fit')}
         </button>
         <div className={sep} />
-        <button type="button" aria-pressed={alto > 1} title={tr('Pistas más altas para ver mejor la onda', 'Taller waveforms')} onClick={() => setVista({ alto: alto > 1 ? 1 : 1.7 })} className={`no-drag h-8 rounded-lg px-2.5 transition ${alto > 1 ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
-          {tr('Pistas grandes', 'Tall tracks')}
+        <button type="button" aria-pressed={alto > 1} title={alto > 1 ? tr('Volver al tamaño normal de las pistas', 'Back to normal track height') : tr('Pistas más altas para ver mejor la onda', 'Taller waveforms')} onClick={() => setVista({ alto: alto > 1 ? 1 : 1.7 })} className={`no-drag h-8 min-w-[76px] rounded-lg px-2 transition ${alto > 1 ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
+          {alto > 1 ? tr('Pequeñas', 'Short') : tr('Grandes', 'Tall')}
         </button>
-        <button type="button" aria-pressed={!panel} title={tr('Oculta el panel de ajustes para tener la línea de tiempo a todo el ancho (P)', 'Toggle sidebar (P)')} onClick={() => setPanel(!panel)} className={`no-drag h-8 rounded-lg px-2.5 transition ${!panel ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
-          {panel ? tr('Ocultar panel', 'Hide panel') : tr('Mostrar panel', 'Show panel')}
+        <button type="button" aria-pressed={panel} title={panel ? tr('Ocultar el panel de ajustes para ver la línea de tiempo a todo el ancho (P)', 'Hide the settings panel (P)') : tr('Mostrar el panel de ajustes (P)', 'Show the settings panel (P)')} onClick={() => setPanel(!panel)} className={`no-drag h-8 rounded-lg px-2 transition ${panel ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
+          {tr('Panel', 'Panel')}
         </button>
+        {setVerGuia && (
+          <button type="button" aria-pressed={!!verGuia} title={tr('Cómo se usa el editor', 'Quick editor guide')} onClick={() => setVerGuia(!verGuia)} className={`no-drag grid h-8 w-8 place-items-center rounded-lg font-semibold transition ${verGuia ? 'bg-accent-soft text-accent' : 'bg-sunken hover:text-ink'}`}>
+            ?
+          </button>
+        )}
       </div>
     </div>
   )

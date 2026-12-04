@@ -108,52 +108,6 @@ function Instalador(): JSX.Element {
 
 type TamSoltar = 'grande' | 'normal' | 'compacto'
 
-// Barras del icono de la app (y1, y2 en una caja de 1024): la misma onda que se ve en el Dock / la barra de tareas.
-const ONDA: [number, number][] = [[385, 640], [388, 637], [395, 630], [342, 684], [312, 714], [361, 664], [365, 660], [316, 710], [341, 685], [399, 627], [403, 623]]
-
-/**
- * Logotipo = el icono de la app, quieto. Solo reacciona con un destello que lo cruza una vez
- * (al pasar el ratón o cuando `latido` cambia, p. ej. al añadir una canción).
- */
-function Marca({ tam = 40, latido = 0 }: { tam?: number; latido?: number }): JSX.Element {
-  const [brillo, setBrillo] = useState(false)
-  const primero = useRef(true)
-  useEffect(() => {
-    if (primero.current) {
-      primero.current = false
-      return
-    }
-    setBrillo(true)
-  }, [latido])
-  useEffect(() => {
-    if (!brillo) return
-    const t = window.setTimeout(() => setBrillo(false), 900)
-    return () => window.clearTimeout(t)
-  }, [brillo])
-  return (
-    <span
-      className="marca relative block shrink-0 overflow-hidden rounded-[24%] shadow-[0_6px_18px_-8px_rgb(58_63_240/0.7)]"
-      style={{ width: tam, height: tam }}
-      onMouseEnter={() => setBrillo(true)}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 1024 1024" width={tam} height={tam} className="block">
-        <defs>
-          <linearGradient id="marca-fondo" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#4549f2" />
-            <stop offset="1" stopColor="#2f33d6" />
-          </linearGradient>
-        </defs>
-        <rect width="1024" height="1024" fill="url(#marca-fondo)" />
-        {ONDA.map(([y1, y2], i) => (
-          <rect key={i} x={136 + i * 71} y={y1} width={42} height={y2 - y1} rx={21} fill="#fff" opacity={0.68 + (i / (ONDA.length - 1)) * 0.32} />
-        ))}
-      </svg>
-      {brillo && <span className="destello pointer-events-none absolute inset-y-0 w-1/2" />}
-    </span>
-  )
-}
-
 /** Retrasa el paso a compacto para que primero se vea el rebote y luego se pliegue hacia arriba. */
 function useRetrasado<T>(valor: T, ms: number, cuando: (v: T) => boolean): T {
   const [v, setV] = useState(valor)
@@ -198,6 +152,53 @@ function useConSalida<T>(items: T[], clave: (x: T) => string, ms = 360): { x: T;
   return res
 }
 
+/** Pequeña vista previa visual del montaje (Intro · Canción · Acapela) con pulso de onda sutil al añadir tema. */
+function VistaPreviaMontaje({ latido = 0 }: { latido?: number }): JSX.Element {
+  const tr = useTr()
+  const [brillo, setBrillo] = useState(false)
+  const primero = useRef(true)
+  useEffect(() => {
+    if (primero.current) {
+      primero.current = false
+      return
+    }
+    setBrillo(true)
+  }, [latido])
+  useEffect(() => {
+    if (!brillo) return
+    const t = window.setTimeout(() => setBrillo(false), 900)
+    return () => window.clearTimeout(t)
+  }, [brillo])
+  const alturas = [28, 48, 36, 68, 86, 52, 74, 96, 62, 42, 58, 82, 44, 32, 64, 48]
+  return (
+    <div
+      onMouseEnter={() => setBrillo(true)}
+      aria-hidden="true"
+      className="relative hidden w-[232px] shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-bg/65 p-4 text-left shadow-sm md:block"
+    >
+      <div className="flex h-12 items-center gap-[5px]">
+        {alturas.map((h, i) => (
+          <span
+            key={i}
+            className="flex-1 rounded-full transition-colors"
+            style={{
+              height: `${h}%`,
+              background: i < 4 ? 'var(--graphite)' : i >= 12 ? 'var(--accent)' : 'var(--faint)',
+              opacity: i < 4 ? 0.85 : i >= 12 ? 0.95 : 0.45
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-[1.1fr_1.6fr_1fr] gap-1 text-[10px] font-medium">
+        <span className="truncate rounded-md bg-graphite/15 px-1.5 py-0.5 text-ink">Intro</span>
+        <span className="truncate rounded-md bg-sunken px-1.5 py-0.5 text-soft">{tr('Canción', 'Track')}</span>
+        <span className="truncate rounded-md bg-accent-soft px-1.5 py-0.5 text-accent">Acapela</span>
+      </div>
+      {brillo && <span className="destello pointer-events-none absolute inset-y-0 w-1/2" />}
+    </div>
+  )
+}
+
 function Soltar({ tam: tamPedido, latido }: { tam: TamSoltar; latido: number }): JSX.Element {
   const elegirArchivos = useStore((s) => s.elegirArchivos)
   const ajustes = useStore((s) => s.ajustes)
@@ -225,59 +226,83 @@ function Soltar({ tam: tamPedido, latido }: { tam: TamSoltar; latido: number }):
   const compacto = tam === 'compacto'
   const grande = tam === 'grande'
   const mac = useStore((s) => s.info?.plataforma === 'darwin')
+  const calidad = ajustes?.calidad === 'alta' ? tr('Calidad alta', 'High quality') : tr('Calidad rápida', 'Fast quality')
   return (
     <div
-      className={`${entrando ? 'extender' : ''} no-drag relative mx-auto w-full text-center transition-[padding,max-width,border-radius,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.3,0.8,0.2,1)] ${
-        compacto
-          ? 'max-w-[min(100%,1040px)] rounded-[20px] border border-line bg-surface p-2 shadow-[0_1px_0_var(--line),0_12px_32px_-18px_rgb(0_0_0/0.35)]'
-          : `rounded-[32px] border-2 border-dashed ${grande ? 'max-w-[900px] border-accent/35 bg-surface/50 px-12 pb-11 pt-12' : 'max-w-[800px] border-line px-10 py-10'}`
+      className={`${entrando ? 'extender' : ''} no-drag relative mx-auto w-full rounded-3xl bg-surface shadow-[0_1px_0_var(--line)] transition-[max-width,box-shadow] duration-500 ease-[cubic-bezier(0.3,0.8,0.2,1)] ${
+        compacto ? 'max-w-[min(100%,1040px)]' : grande ? 'max-w-[920px]' : 'max-w-[820px]'
       } ${rebote ? 'rebote' : ''}`}
     >
-      {grande && (
-        <div className="pointer-events-none absolute inset-0 rounded-[30px]" style={{ background: 'radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 100%)' }} />
-      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl transition-opacity duration-500"
+        style={{
+          background: compacto
+            ? 'radial-gradient(65% 140% at 0% 50%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%)'
+            : `radial-gradient(95% 95% at 100% 0%, color-mix(in srgb, var(--accent) ${grande ? '26%' : '18%'}, transparent), transparent 62%)`
+        }}
+      />
       <div className="plegable" data-cerrado={compacto}>
-        <div className="relative flex flex-col items-center">
-          <Marca tam={grande ? 76 : 56} latido={latido} />
-          <h1 className={`display font-bold leading-[1.05] tracking-tight transition-[font-size,margin] duration-500 ${grande ? 'mt-7 text-[clamp(34px,3.6vw,50px)]' : 'mt-5 text-[clamp(28px,3vw,36px)]'} text-balance`}>
-            {tr('Suelta una canción para alargarla', 'Drop a track to extend it')}
-          </h1>
-          <p className={`mt-3 max-w-[54ch] text-soft ${grande ? 'text-[16px]' : 'text-[15px]'}`}>
-            {tr('Alargo añade una intro instrumental con ritmo para mezclar y deja el último estribillo en acapela. Después lo ajustas todo a tu gusto.', 'Alargo adds a rhythm-tight instrumental intro and tail acapella/outro. Fine-tune everything afterwards.')}
-          </p>
-          <div className="mt-7 flex items-center gap-3">
-            <Btn variante="primario" tam="lg" icono="subir" onClick={() => void elegirArchivos()}>
-              {tr('Elegir archivos', 'Choose files')}
-            </Btn>
-            <button type="button" onClick={() => irA('ajustes')} className="no-drag text-[13px] text-soft underline-offset-4 hover:text-ink hover:underline">
-              {ajustes?.calidad === 'alta' ? tr('Calidad alta', 'High quality') : tr('Calidad rápida', 'Fast quality')}
-            </button>
+        <div>
+          <div className={`relative flex items-center justify-between gap-8 text-left ${grande ? 'px-9 pb-7 pt-8' : 'px-8 pb-6 pt-7'}`}>
+          <div className="min-w-0 flex-1">
+            <h1 className={`display font-bold leading-[1.06] tracking-tight transition-[font-size] duration-500 ${grande ? 'text-[clamp(30px,3.3vw,44px)]' : 'text-[clamp(26px,2.8vw,34px)]'} text-balance`}>
+              {tr('Suelta una canción para alargarla', 'Drop a track to extend it')}
+            </h1>
+            <p className={`mt-2.5 max-w-[48ch] text-soft ${grande ? 'text-[15.5px]' : 'text-[14.5px]'}`}>
+              {tr('Alargo añade una intro instrumental con ritmo para mezclar y deja el último estribillo en acapela. Después lo ajustas todo a tu gusto.', 'Alargo adds a rhythm-tight instrumental intro and tail acapella/outro. Fine-tune everything afterwards.')}
+            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Btn variante="primario" tam="lg" icono="subir" onClick={() => void elegirArchivos()}>
+                {tr('Elegir archivos', 'Choose files')}
+              </Btn>
+              <button
+                type="button"
+                onClick={() => irA('ajustes')}
+                title={tr('Cambiar calidad en Ajustes', 'Change quality in Settings')}
+                className="no-drag inline-flex h-11 items-center gap-2 rounded-xl bg-sunken px-3.5 text-[13px] text-soft transition-colors hover:text-ink"
+              >
+                <span className="h-2 w-2 rounded-full bg-accent" />
+                <span>{calidad}</span>
+              </button>
+              <span className="text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG · 100 % local', 'MP3, WAV, FLAC, M4A, OGG · 100% local')}</span>
+            </div>
           </div>
-          <p className="mt-4 text-[12px] text-faint">{tr('MP3, WAV, FLAC, M4A, OGG y más. Todo ocurre en tu ordenador.', 'MP3, WAV, FLAC, M4A, OGG & more. Everything runs locally.')}</p>
-          <div className="mb-5 mt-7 flex w-full max-w-[560px] items-center gap-3 text-[12px] text-faint">
-            <span className="h-px flex-1 bg-line" />
-            {tr('o pega un enlace de Spotify', 'or paste a Spotify link')}
-            <span className="h-px flex-1 bg-line" />
+          <VistaPreviaMontaje latido={latido} />
           </div>
         </div>
       </div>
-      <div className={`relative flex items-center ${compacto ? 'gap-2' : 'justify-center'}`}>
+      <div
+        className={`relative flex items-center gap-2.5 transition-[padding,background-color,border-color] duration-300 ${
+          compacto ? 'p-2.5' : 'rounded-b-3xl border-t border-line/70 bg-sunken/35 px-6 py-3.5'
+        }`}
+      >
         {compacto && (
           <>
-            <Marca tam={44} latido={latido} />
-            <button
-              type="button"
+            <Btn
+              variante="primario"
+              tam="md"
+              icono="mas"
               onClick={() => void elegirArchivos()}
-              title={tr('O arrastra archivos a la ventana', 'Or drag files onto the window')}
-              className="no-drag flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-sunken"
+              titulo={tr('O arrastra archivos a la ventana', 'Or drag files onto the window')}
             >
-              <Icono n="mas" size={17} trazo={2} className="text-accent" />
               {tr('Añadir canción', 'Add track')}
-            </button>
-            <span className="h-7 w-px shrink-0 bg-line" />
+            </Btn>
+            <span className="h-6 w-px shrink-0 bg-line" />
           </>
         )}
         <EntradaSpotify variante={compacto ? 'barra' : 'hero'} grande={grande} mac={mac} onEnviar={() => setRebote(true)} />
+        {compacto && (
+          <button
+            type="button"
+            onClick={() => irA('ajustes')}
+            title={tr('Cambiar calidad del análisis', 'Change analysis quality')}
+            className="no-drag hidden h-9 shrink-0 items-center gap-1.5 rounded-xl bg-sunken px-3 text-[12px] text-soft transition-colors hover:text-ink sm:inline-flex"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+            {ajustes?.calidad === 'alta' ? tr('Alta', 'High') : tr('Rápida', 'Fast')}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -322,7 +347,7 @@ function EntradaSpotify({ variante, grande, mac, onEnviar }: { variante: 'hero' 
     const url = enlace.trim()
     if (!url || activo || buscandoOpc) return
     setBuscandoOpc(true)
-    setEstado({ fase: 'buscando', mensaje: tr('Buscando versiones en YouTube…', 'Searching YouTube versions…') })
+    setEstado({ fase: 'buscando', mensaje: tr('Buscando versiones disponibles…', 'Searching available versions…') })
     setCandidatos(null)
     try {
       const r = await window.api.proyectos.buscarSpotify(url)
@@ -331,7 +356,7 @@ function EntradaSpotify({ variante, grande, mac, onEnviar }: { variante: 'hero' 
         return
       }
       if (!r.candidatos?.length) {
-        setEstado({ fase: 'error', error: tr('No se encontraron coincidencias fiables en YouTube.', 'No reliable YouTube match found.') })
+        setEstado({ fase: 'error', error: tr('No se encontraron coincidencias fiables para descargar.', 'No reliable match found to download.') })
         return
       }
       setEstado(null)
@@ -348,10 +373,10 @@ function EntradaSpotify({ variante, grande, mac, onEnviar }: { variante: 'hero' 
   const conTexto = enlace.trim().length > 0
   const barra = variante === 'barra'
   const caja = barra
-    ? `h-11 rounded-[14px] px-2 ${valido ? 'bg-accent-soft/60' : 'hover:bg-sunken/70 focus-within:bg-sunken/70'}`
-    : `rounded-2xl border bg-surface pl-4 pr-1.5 shadow-sm ${grande ? 'h-14' : 'h-12'} ${valido ? 'border-accent' : 'border-line focus-within:border-accent'}`
+    ? `h-10 rounded-xl px-2.5 ${valido ? 'bg-accent-soft/60' : 'hover:bg-sunken/70 focus-within:bg-sunken/70'}`
+    : `rounded-2xl border bg-surface/90 pl-4 pr-1.5 shadow-sm h-12 ${valido ? 'border-accent' : 'border-line focus-within:border-accent'}`
   return (
-    <div className={`relative min-w-0 flex-1 text-left ${barra ? '' : grande ? 'max-w-[600px]' : 'max-w-[580px]'}`}>
+    <div className="relative min-w-0 flex-1 text-left">
       <div className={`flex items-center gap-2 transition-[background-color,border-color] duration-200 ${caja} ${realce ? 'realce' : ''}`}>
         <Icono n="enlace" size={grande ? 18 : 16} className={`shrink-0 transition-colors ${valido ? 'text-accent' : 'text-faint'}`} />
         <input
@@ -380,7 +405,7 @@ function EntradaSpotify({ variante, grande, mac, onEnviar }: { variante: 'hero' 
           <kbd className="hidden shrink-0 rounded-md border border-line px-1.5 py-0.5 font-sans text-[11px] text-faint sm:inline">{mac ? '⌘ V' : 'Ctrl V'}</kbd>
         )}
         <div className={`flex shrink-0 items-center gap-1 overflow-hidden transition-[max-width,opacity] duration-300 ease-out ${conTexto || ocupado ? 'max-w-[320px] opacity-100' : 'max-w-0 opacity-0'}`}>
-          <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!conTexto || ocupado} titulo={tr('Ver varias coincidencias de YouTube antes de descargar', 'Pick YouTube version before downloading')}>
+          <Btn tam="sm" variante="fantasma" onClick={() => void verOpciones()} disabled={!conTexto || ocupado} titulo={tr('Ver varias versiones disponibles antes de descargar', 'Pick available version before downloading')}>
             {buscandoOpc ? '…' : tr('Elegir versión', 'Pick audio')}
           </Btn>
           <Btn variante="primario" tam="sm" icono="bajar" onClick={() => enviar()} disabled={!conTexto || ocupado}>
@@ -612,7 +637,7 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
         {listo && (
           <div className="num hidden text-right text-[13px] text-soft sm:block">
             <div>
-              {Math.round(p.bpm ?? 0)} BPM{p.camelot ? ` · ${p.camelot}` : ''}
+              {Math.round(p.bpm ?? 0)} BPM{p.camelot ? ` · ${p.camelot}` : ''}{p.genero ? ` · ${p.genero}` : ''}
               <span className="ml-2 rounded-md bg-sunken px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-faint">
                 {p.calidad === 'alta' ? tr('Alta', 'High') : tr('Rápida', 'Fast')}
               </span>
