@@ -250,6 +250,34 @@ def fuente(S, nombre):
     return S["inst"]
 
 
+PISTAS_MEZCLA = ("voz", "drums", "bass", "other")
+
+
+def mezclar_pistas(S, niveles):
+    """Suma las pistas elegidas (`niveles`: nombre -> ganancia en dB; ausente o None = apagada).
+
+    Si batería, bajo y resto van juntos y al mismo nivel se usa la pista instrumental, que en calidad alta es más
+    limpia que la suma. La vista «Pistas» de la app aplica esta misma regla para que se oiga lo que se descarga.
+    """
+    on = {k: float(niveles[k]) for k in PISTAS_MEZCLA if niveles.get(k) is not None}
+    if not on:
+        raise ValueError("Elige al menos una pista")
+    largo = len(S["original"])
+    out = np.zeros((largo, 2), np.float32)
+
+    def sumar(x, ganancia_db):
+        n = min(largo, len(x))
+        out[:n] += x[:n] * np.float32(10 ** (ganancia_db / 20))
+
+    ritmo = ("drums", "bass", "other")
+    if all(k in on for k in ritmo) and max(on[k] for k in ritmo) - min(on[k] for k in ritmo) < 0.05:
+        sumar(S["inst"], on["drums"])
+        on = {k: v for k, v in on.items() if k not in ritmo}
+    for k, v in on.items():
+        sumar(S[k], v)
+    return out
+
+
 # ----------------------------------------------------------------------------- render
 def render(S, an, ed):
     """Devuelve (audio float32 sin limitar, info). `S`: pistas alineadas; `an`: análisis; `ed`: edición."""

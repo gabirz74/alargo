@@ -878,3 +878,32 @@ class MejorasV230(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PistasSueltasV240(unittest.TestCase):
+    def _pistas(self):
+        def cte(v):
+            return np.full((SR, 2), v, dtype=np.float32)
+
+        return dict(original=cte(0.5), voz=cte(0.2), drums=cte(0.1), bass=cte(0.05), other=cte(0.02), inst=cte(0.3))
+
+    def test_solo_las_elegidas(self):
+        S = self._pistas()
+        out = render.mezclar_pistas(S, {"drums": 0.0, "bass": 0.0, "voz": None})
+        self.assertAlmostEqual(float(out[0, 0]), 0.15, places=5)
+
+    def test_tres_instrumentos_al_mismo_nivel_usan_la_instrumental(self):
+        S = self._pistas()
+        out = render.mezclar_pistas(S, {"drums": 0.0, "bass": 0.0, "other": 0.0})
+        self.assertAlmostEqual(float(out[0, 0]), 0.3, places=5)
+        distinto = render.mezclar_pistas(S, {"drums": -6.0, "bass": 0.0, "other": 0.0})
+        self.assertAlmostEqual(float(distinto[0, 0]), 0.1 * 10 ** (-6 / 20) + 0.07, places=4)
+
+    def test_sin_ninguna_pista_da_error_claro(self):
+        with self.assertRaises(ValueError):
+            render.mezclar_pistas(self._pistas(), {})
+
+    def test_no_modifica_las_pistas_originales(self):
+        S = self._pistas()
+        render.masterizar(render.mezclar_pistas(S, {"voz": 6.0}), 0.5, True)
+        self.assertAlmostEqual(float(S["voz"][0, 0]), 0.2, places=6)

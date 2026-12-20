@@ -40,6 +40,7 @@ const api = {
     render: (id: string, ed: unknown) => inv('proy:render', id, ed),
     exportar: (id: string, ed: unknown, op: unknown) => inv('proy:exportar', id, ed, op),
     exportarPack: (id: string, ed: unknown, op: unknown) => inv('proy:exportar-pack', id, ed, op),
+    exportarPistas: (id: string, op: unknown) => inv('proy:exportar-pistas', id, op),
     alEvento: (f: (d: any) => void) => suscribir('proy:evento', f),
     alExportar: (f: (d: any) => void) => suscribir('export:progreso', f)
   },

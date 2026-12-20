@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -19,6 +19,30 @@ const aTodas = (canal: string, dato: unknown): void => {
 }
 
 let contadorPrev = 0
+/** Ruta donde guardar un archivo exportado: diálogo «Guardar como» o la carpeta de salida sin pisar nada. */
+async function elegirDestino(e: IpcMainInvokeEvent, nombre: string, ext: string, titulo: string): Promise<string | null> {
+  const aj = leerAjustes()
+  if (aj.preguntarDonde) {
+    const base = existsSync(aj.carpetaSalida) ? aj.carpetaSalida : app.getPath('music')
+    const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
+    const op = { title: titulo, defaultPath: join(base, `${nombre}.${ext}`), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }
+    const r = win ? await dialog.showSaveDialog(win, op) : await dialog.showSaveDialog(op)
+    if (r.canceled || !r.filePath) return null
+    // recordar la última carpeta usada
+    try {
+      guardarAjustes({ carpetaSalida: dirname(r.filePath) })
+    } catch {
+      /* sin permisos: se ignora */
+    }
+    return r.filePath
+  }
+  mkdirSync(aj.carpetaSalida, { recursive: true })
+  let destino = join(aj.carpetaSalida, `${nombre}.${ext}`)
+  let i = 2
+  while (existsSync(destino)) destino = join(aj.carpetaSalida, `${nombre} (${i++}).${ext}`)
+  return destino
+}
+
 const limpio = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim()
 
 export function registrarIpc(): void {
@@ -455,33 +479,27 @@ export function registrarIpc(): void {
       const aj = leerAjustes()
       const ext = opciones.formato
       const nombre = limpio(opciones.nombre) || 'Extended'
-      let destino: string
-      if (aj.preguntarDonde) {
-        const base = existsSync(aj.carpetaSalida) ? aj.carpetaSalida : app.getPath('music')
-        const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow()
-        const op = {
-          title: 'Guardar el extended',
-          defaultPath: join(base, `${nombre}.${ext}`),
-          filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
-        }
-        const r = win ? await dialog.showSaveDialog(win, op) : await dialog.showSaveDialog(op)
-        if (r.canceled || !r.filePath) return { cancelado: true }
-        destino = r.filePath
-        // recordar la última carpeta usada
-        try {
-          guardarAjustes({ carpetaSalida: dirname(destino) })
-        } catch {
-          /* sin permisos: se ignora */
-        }
-      } else {
-        mkdirSync(aj.carpetaSalida, { recursive: true })
-        destino = join(aj.carpetaSalida, `${nombre}.${ext}`)
-        let i = 2
-        while (existsSync(destino)) destino = join(aj.carpetaSalida, `${nombre} (${i++}).${ext}`)
-      }
+      const destino = await elegirDestino(e, nombre, ext, 'Guardar el extended')
+      if (!destino) return { cancelado: true }
       const info = await motorEditor().pedir(
         'export',
         { proyecto: proy.dirProyecto(id), edicion, destino, formato: ext, bits: aj.bits, kbps: aj.kbps, etiquetas: opciones.etiquetas, portada: aj.portada },
+        (p) => aTodas('export:progreso', p)
+      )
+      return { archivo: destino, duracion_s: info.duracion_s }
+    }
+  )
+
+  ipcMain.handle(
+    'proy:exportar-pistas',
+    async (e, id: string, opciones: { formato: 'mp3' | 'wav' | 'flac'; nombre: string; niveles: Record<string, number | null>; etiquetas: Record<string, string> }) => {
+      const aj = leerAjustes()
+      const ext = opciones.formato
+      const destino = await elegirDestino(e, limpio(opciones.nombre) || 'Pista', ext, 'Guardar las pistas')
+      if (!destino) return { cancelado: true }
+      const info = await motorEditor().pedir(
+        'export_pistas',
+        { proyecto: proy.dirProyecto(id), niveles: opciones.niveles, destino, formato: ext, bits: aj.bits, kbps: aj.kbps, etiquetas: opciones.etiquetas, portada: aj.portada },
         (p) => aTodas('export:progreso', p)
       )
       return { archivo: destino, duracion_s: info.duracion_s }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Ajustes } from './Ajustes'
 import { Biblioteca } from './Biblioteca'
 import { Editor } from './Editor'
+import { Pistas } from './Pistas'
 import { useTr } from './i18n'
 import { useStore } from './store'
 import { Icono } from './ui'
@@ -86,6 +87,7 @@ export function App(): JSX.Element {
     <div className="relative h-full">
       {vista === 'biblioteca' && <Biblioteca />}
       {vista === 'editor' && <Editor />}
+      {vista === 'pistas' && <Pistas />}
       {vista === 'ajustes' && <Ajustes />}
       {arrastrando && (
         <div className="pointer-events-none absolute inset-3 z-40 grid place-items-center rounded-[28px] border-2 border-dashed border-accent bg-accent-soft/90">

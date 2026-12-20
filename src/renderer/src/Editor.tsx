@@ -7,7 +7,7 @@ import { ModoRapido } from './ModoRapido'
 import { Timeline } from './Timeline'
 import { useStore } from './store'
 import type { Proyecto } from './types'
-import { abrirSeccion, Barra, Btn, BtnIcono, Icono, Interruptor, Portada, Segmentado } from './ui'
+import { abrirSeccion, Barra, BotonT, Btn, BtnIcono, Icono, Interruptor, Portada, Segmentado } from './ui'
 import { fmt, NOMBRE_AVISO, T4 } from './util'
 
 /** Se vuelve a pintar mientras suena (y al instante cuando algo cambia en el reproductor). */
@@ -65,14 +65,6 @@ function Posicion(): JSX.Element {
       </span>
       <input type="range" aria-label={tr('Posición', 'Position')} className="min-w-[120px] flex-1" min={0} max={Math.max(0.1, d)} step={0.01} value={t} style={{ ['--p' as string]: `${p}%` }} onChange={(e) => audio.ir(parseFloat(e.target.value))} />
     </>
-  )
-}
-
-function BotonT({ n, titulo, onClick, activo, grande }: { n: string; titulo: string; onClick: () => void; activo?: boolean; grande?: boolean }): JSX.Element {
-  return (
-    <button type="button" title={titulo} aria-label={titulo} onClick={onClick} className={`no-drag grid shrink-0 place-items-center rounded-full transition ${grande ? 'h-11 w-11 bg-accent text-accent-ink hover:brightness-110' : `h-9 w-9 ${activo ? 'bg-accent-soft text-accent' : 'text-soft hover:bg-sunken hover:text-ink'}`}`}>
-      <Icono n={n} size={grande ? 20 : 17} />
-    </button>
   )
 }
 

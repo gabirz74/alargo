@@ -33,7 +33,9 @@ const RUTAS: Record<string, string> = {
   ayuda: 'M9.5 9a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.01',
   puntos: 'M5 12h.01M12 12h.01M19 12h.01',
   enlace: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
-  subir: 'M12 16V5m0 0l-4 4m4-4l4 4M5 20h14'
+  subir: 'M12 16V5m0 0l-4 4m4-4l4 4M5 20h14',
+  mezcla: 'M6 4v5m0 4v7M12 4v10m0 4v2M18 4v2m0 4v10M4 11h4M10 16h4M16 8h4',
+  alargar: 'M8 7l-5 5 5 5M16 7l5 5-5 5M3 12h18'
 }
 
 export function Icono({ n, size = 18, className = '', trazo = 1.7 }: { n: keyof typeof RUTAS | string; size?: number; className?: string; trazo?: number }): JSX.Element {
@@ -68,6 +70,14 @@ export function Btn({ children, onClick, variante = 'suave', disabled, icono, ti
     <button type="button" title={titulo} aria-label={titulo} disabled={disabled} onClick={onClick} className={`${base} ${tams} ${vars} ${className}`}>
       {icono && <Icono n={icono} size={tam === 'sm' ? 15 : 17} />}
       {children}
+    </button>
+  )
+}
+
+export function BotonT({ n, titulo, onClick, activo, grande }: { n: string; titulo: string; onClick: () => void; activo?: boolean; grande?: boolean }): JSX.Element {
+  return (
+    <button type="button" title={titulo} aria-label={titulo} onClick={onClick} className={`no-drag grid shrink-0 place-items-center rounded-full transition ${grande ? 'h-11 w-11 bg-accent text-accent-ink hover:brightness-110' : `h-9 w-9 ${activo ? 'bg-accent-soft text-accent' : 'text-soft hover:bg-sunken hover:text-ink'}`}`}>
+      <Icono n={n} size={grande ? 20 : 17} />
     </button>
   )
 }

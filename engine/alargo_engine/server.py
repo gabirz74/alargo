@@ -189,6 +189,25 @@ def cmd_export(a, prog):
     return info
 
 
+def cmd_export_pistas(a, prog):
+    """Exporta una mezcla de pistas sueltas (solo voz, solo batería, bajo + batería…), sin montar el extended."""
+    from .render import masterizar, mezclar_pistas
+
+    prog.etapa("Creando el archivo", 0.0, 1.0)
+    S, an = project.cargar(a["proyecto"])
+    try:
+        pico = float(np.abs(S["original"]).max())
+        out = masterizar(mezclar_pistas(S, a.get("niveles") or {}), pico, True)
+        prog.set(0.5)
+        modo = a.get("portada", "marca")
+        # la franja «EXTENDED» no tiene sentido en una pista suelta: se usa la portada tal cual
+        _escribir_salida(out, an, a, a["destino"], portada_modo="igual" if modo == "marca" else modo)
+    finally:
+        project.soltar()  # no dejar ~500 MB de pistas en memoria ni datos viejos si luego se re-analiza
+    prog.set(1.0)
+    return dict(archivo=a["destino"], duracion_s=round(len(out) / SR, 3))
+
+
 def cmd_export_pack(a, prog):
     """Exporta varias versiones de golpe (Extended, Quick Hitter, Instrumental, Acapela)."""
     import copy
@@ -273,7 +292,8 @@ def cmd_close(a, prog):
 
 
 COMANDOS = dict(ping=cmd_ping, models_status=cmd_models_status, models_download=cmd_models_download, analyze=cmd_analyze,
-                open=cmd_open, picos_ventana=cmd_picos_ventana, render=cmd_render, export=cmd_export, export_pack=cmd_export_pack, close=cmd_close)
+                open=cmd_open, picos_ventana=cmd_picos_ventana, render=cmd_render, export=cmd_export, export_pack=cmd_export_pack,
+                export_pistas=cmd_export_pistas, close=cmd_close)
 
 
 def atender(msg):

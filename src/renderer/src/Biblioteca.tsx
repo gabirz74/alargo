@@ -610,6 +610,7 @@ function Analizando({ p, posicion }: { p: Proyecto; posicion: number }): JSX.Ele
 function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
   const vtId = useStore((s) => s.portadaVT)
   const abrir = useStore((s) => s.abrir)
+  const abrirPistas = useStore((s) => s.abrirPistas)
   const avisar = useStore((s) => s.avisar)
   const tr = useTr()
   const [confirmar, setConfirmar] = useState(false)
@@ -625,7 +626,7 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
   }
   return (
     <div className="aparecer group relative" style={{ animationDelay: `${Math.min(orden, 12) * 45}ms` }}>
-      <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-[background-color,transform] duration-200 ${listo ? 'cursor-pointer hover:-translate-y-px hover:bg-surface' : ''}`}>
+      <div role={listo ? 'button' : undefined} tabIndex={listo ? 0 : -1} onClick={() => listo && void abrir(p.id)} onKeyDown={(e) => listo && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && void abrir(p.id)} className={`flex items-center gap-4 rounded-2xl px-4 py-3 transition-[background-color,transform] duration-200 ${listo ? 'cursor-pointer hover:-translate-y-px hover:bg-surface' : ''}`}>
         <Portada p={p} tam={48} vt={vtId === p.id} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{p.titulo || tr('Sin título', 'Untitled')}</div>
@@ -666,15 +667,28 @@ function Fila({ p, orden }: { p: Proyecto; orden: number }): JSX.Element {
           )}
           {(p.estado === 'analizando' || p.estado === 'en_cola') && <Btn tam="sm" variante="fantasma" onClick={() => void api.cancelar(p.id)}>{tr('Cancelar', 'Cancel')}</Btn>}
           {listo && (
-            <button
-              type="button"
-              onClick={() => void abrir(p.id)}
-              aria-label={tr(`Abrir «${p.titulo}»`, `Open "${p.titulo}"`)}
-              title={tr('Abrir', 'Open')}
-              className="no-drag grid h-8 w-8 place-items-center rounded-lg text-faint transition-[color,background-color,transform] hover:bg-sunken hover:text-ink group-hover:translate-x-0.5"
-            >
-              <Icono n="derecha" size={16} />
-            </button>
+            <div className="mr-1 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void abrir(p.id)}
+                aria-label={tr(`Extended de «${p.titulo}»`, `Extended of "${p.titulo}"`)}
+                title={tr('Crear el extended: intro, acapela y efectos', 'Make the extended: intro, acapella and FX')}
+                className="no-drag flex h-9 items-center gap-1.5 rounded-xl bg-accent-soft px-3 text-[13px] font-medium text-accent transition-[background-color,color,transform] hover:bg-accent hover:text-accent-ink active:scale-95"
+              >
+                <Icono n="alargar" size={15} />
+                Extended
+              </button>
+              <button
+                type="button"
+                onClick={() => abrirPistas(p.id)}
+                aria-label={tr(`Pistas de «${p.titulo}»`, `Stems of "${p.titulo}"`)}
+                title={tr('Escuchar y descargar solo la voz, la batería, el bajo o la instrumental', 'Listen to and download just vocals, drums, bass or instrumental')}
+                className="no-drag flex h-9 items-center gap-1.5 rounded-xl bg-sunken px-3 text-[13px] font-medium text-ink transition-[background-color,transform] hover:bg-line active:scale-95"
+              >
+                <Icono n="mezcla" size={15} />
+                {tr('Pistas', 'Stems')}
+              </button>
+            </div>
           )}
           {p.estado !== 'analizando' && p.estado !== 'en_cola' && (confirmar ? (
             <Btn tam="sm" variante="peligro" onClick={() => void api.borrar(p.id)}>{tr('¿Quitar y borrar pistas?', 'Delete stems & remove?')}</Btn>

@@ -15,7 +15,7 @@ const TIPOS: Record<string, string> = {
 
 export function registrarEsquema(): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: false } }
+    { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: false } }
   ])
 }
 
@@ -34,7 +34,8 @@ export function servirMedia(): void {
       if (!ruta.startsWith(base + sep)) return new Response('No permitido', { status: 403 })
       const ext = ruta.slice(ruta.lastIndexOf('.')).toLowerCase()
       const total = statSync(ruta).size
-      const cab: Record<string, string> = { 'Content-Type': TIPOS[ext] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': ext === '.jpg' || ext === '.jpeg' || ext === '.png' ? 'private, max-age=600' : 'no-store' }
+      // Access-Control-Allow-Origin: la vista «Pistas» lee los FLAC con fetch() desde file://; solo la propia app usa este esquema
+      const cab: Record<string, string> = { 'Access-Control-Allow-Origin': '*', 'Content-Type': TIPOS[ext] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': ext === '.jpg' || ext === '.jpeg' || ext === '.png' ? 'private, max-age=600' : 'no-store' }
       const rango = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') ?? '')
       if (rango && total > 0 && (rango[1] !== '' || rango[2] !== '')) {
         let ini: number

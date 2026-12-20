@@ -15,7 +15,7 @@ function transicionVista(desde: Vista, hacia: Vista, aplicar: () => void): void 
     aplicar()
     return
   }
-  const tipo = hacia === 'ajustes' ? 'ajustes-in' : desde === 'ajustes' ? 'ajustes-out' : hacia === 'editor' ? 'editor-in' : 'editor-out'
+  const tipo = hacia === 'ajustes' ? 'ajustes-in' : desde === 'ajustes' ? 'ajustes-out' : hacia === 'editor' || hacia === 'pistas' ? 'editor-in' : 'editor-out'
   document.documentElement.dataset.trans = tipo
   try {
     const t = doc.startViewTransition(() => flushSync(aplicar))
@@ -42,7 +42,7 @@ type Abierto = {
 type Preview = { info: InfoRender | null; picos: Picos | null; vu: { fps: number; n: number; datos: Int8Array } | null; renderizando: boolean; error: string | null }
 type Instalacion = { activa: boolean; fase: string; fraction: number; detalle?: string; error?: string }
 export type Aviso = { id: number; texto: string; tipo: 'ok' | 'error' | 'info'; accion?: { texto: string; ruta?: string; abrir?: string } }
-type Vista = 'biblioteca' | 'editor' | 'ajustes'
+type Vista = 'biblioteca' | 'editor' | 'ajustes' | 'pistas'
 export type Zona = 'intro' | 'acapela' | 'fin' | 'introTodo' | 'corte' | 'outro'
 export type Resalte = { zona: Zona; hasta: number } | null
 
@@ -63,6 +63,11 @@ type Store = {
   abriendo: string | null
   /** Proyecto cuya portada lleva el nombre de la transición compartida biblioteca ↔ editor. */
   portadaVT: string | null
+  /** Canción abierta en la vista «Pistas» (descargar voz, batería… sin hacer extended). */
+  pistasId: string | null
+  abrirPistas: (id: string) => void
+  cerrarPistas: () => void
+  exportarPistas: (id: string, op: { niveles: Record<string, number | null>; etiqueta: string; formato: 'mp3' | 'wav' | 'flac' }) => Promise<void>
   preview: Preview
   avisos: Aviso[]
   exportando: { activo: boolean; fraction: number }
@@ -208,6 +213,7 @@ export const useStore = create<Store>((set, get) => ({
   abierto: null,
   abriendo: null,
   portadaVT: null,
+  pistasId: null,
   preview: { info: null, picos: null, vu: null, renderizando: false, error: null },
   avisos: [],
   exportando: { activo: false, fraction: 0 },
@@ -719,6 +725,44 @@ export const useStore = create<Store>((set, get) => ({
         etiquetas: { title: `${an.titulo} (Extended)`, artist: an.artista, comment: 'Creado con Alargo' }
       })
       if (!r.cancelado) get().avisar(tx(idioma, 'Extended guardado', 'Extended saved'), 'ok', { texto: tx(idioma, 'Mostrar en carpeta', 'Show in folder'), ruta: r.archivo })
+    } catch (e: any) {
+      get().avisar(tx(idioma, 'No se pudo exportar: ', 'Export failed: ') + e.message, 'error')
+    } finally {
+      set({ exportando: { activo: false, fraction: 0 } })
+    }
+  },
+
+  abrirPistas(id) {
+    const p = get().proyectos.find((x) => x.id === id)
+    if (!p || p.estado !== 'listo') return
+    flushSync(() => set({ portadaVT: id }))
+    transicionVista(get().vista, 'pistas', () => set({ vista: 'pistas', pistasId: id }))
+  },
+
+  cerrarPistas() {
+    transicionVista(get().vista, 'biblioteca', () => set({ vista: 'biblioteca' }))
+  },
+
+  async exportarPistas(id, { niveles, etiqueta, formato }) {
+    const { proyectos, ajustes, idioma, exportando } = get()
+    const p = proyectos.find((x) => x.id === id)
+    if (!p || !ajustes || exportando.activo) return
+    const base =
+      ajustes.patron
+        .replaceAll('{titulo}', p.titulo)
+        .replaceAll('{artista}', p.artista)
+        .replaceAll('{bpm}', String(Math.round(p.bpm ?? 0)))
+        .replace(/\s*\(Extended\)\s*$/i, '')
+        .trim() || p.titulo
+    set({ exportando: { activo: true, fraction: 0 } })
+    try {
+      const r = await window.api.proyectos.exportarPistas(id, {
+        formato,
+        nombre: `${base} (${etiqueta})`,
+        niveles,
+        etiquetas: { title: `${p.titulo} (${etiqueta})`, artist: p.artista, comment: 'Creado con Alargo' }
+      })
+      if (!r.cancelado) get().avisar(tx(idioma, `«${etiqueta}» guardada`, `"${etiqueta}" saved`), 'ok', { texto: tx(idioma, 'Mostrar en carpeta', 'Show in folder'), ruta: r.archivo })
     } catch (e: any) {
       get().avisar(tx(idioma, 'No se pudo exportar: ', 'Export failed: ') + e.message, 'error')
     } finally {

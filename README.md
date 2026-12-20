@@ -15,6 +15,8 @@ Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
 4. Lo ajustas todo a tu gusto: arrastra marcadores en la línea de tiempo o usa los controles. Escucha cada empalme por separado.
 5. **Exportas** a MP3, WAV o FLAC (o un **Paquete DJ** de golpe: *Extended + Quick Hitter + Instrumental + Acapela*), recordando tu carpeta, con etiquetas (título, artista, BPM, **Key Camelot**, álbum, género) y la **portada** de la canción original (igual, con una franja «EXTENDED» o sin ella).
 
+¿Solo quieres una parte? Pulsa **Pistas** en la canción: escucha y descarga la voz, la instrumental, la batería, el bajo o la mezcla que elijas, sin montar ningún extended.
+
 ## Qué puedes personalizar
 
 | Zona | Controles |
@@ -28,6 +30,7 @@ Funciona en **macOS** (Apple Silicon e Intel) y **Windows 10/11**.
 | Línea de tiempo y niveles | rejilla de tiempos estilo DJ (primer tiempo en rojo) · onda por voz o por frecuencias · minimapa · zoom hasta el milisegundo · imán configurable · **medidor L/R en tiempo real y balance LUFS Intro vs. Canción** |
 | Biblioteca y Spotify | buscador por título, artista, BPM o Key Camelot · selector manual de versión YouTube en enlaces Spotify · **re-analizar en calidad Alta ↔ Rápida** sin borrar la canción |
 | Exportación y avanzado | **Paquete DJ** (Extended + Quick Hitter + Solo Instrumental + Solo Acapela de golpe) · MP3/WAV/FLAC con **Key Camelot**, BPM y portada · afinado de rejilla y limitador suave |
+| Pistas sueltas | encender o apagar voz, batería, bajo y melodía · volumen por pista · «Solo» · atajos Instrumental / Acapela / Batería / Bajo · escucha al instante · descarga en MP3, WAV o FLAC con etiquetas y portada |
 | General | **Modo Rápido** (3 pasos) o **Estudio Pro** · multi-idioma **Español / English** · deshacer/rehacer · volver a sugerencia IA · aviso de nuevas versiones |
 
 ## Primer arranque y espacio en disco
